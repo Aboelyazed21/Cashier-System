@@ -1,0 +1,8 @@
+.install-bar{position:fixed;inset-inline:0;bottom:0;z-index:9999;display:flex;align-items:center;gap:12px;padding:10px 16px;background:#17201d;color:#fff;font-family:inherit;font-size:14px;box-shadow:0 -4px 18px rgba(0,0,0,.2)}
+.install-bar span{flex:1}
+.install-bar button{border:0;border-radius:8px;padding:8px 16px;font:inherit;cursor:pointer}
+.install-bar .ib-go{background:#0E6B57;color:#fff}
+.install-bar .ib-x{background:transparent;color:#bbb}
+.backup-banner{display:flex;align-items:center;gap:12px;padding:8px 16px;background:#fff3cd;color:#5c4400;font-size:14px;border-bottom:1px solid #e8d48a}
+.backup-banner span{flex:1}
+.backup-banner button{border:0;border-radius:8px;padding:6px 14px;background:#0E6B57;color:#fff;font:inherit;cursor:pointer}
