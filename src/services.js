@@ -1,0 +1,648 @@
+'use strict';
+/* Business logic for phase 1. Every function takes (db, ...) and never touches the UI. */
+const { checkPassword, now } = require('./db');
+
+const getSetting = (db, key, dflt) => {
+  const r = db.prepare('SELECT value FROM settings WHERE key=?').get(key);
+  return r ? r.value : dflt;
+};
+const settingsAll = (db) => Object.fromEntries(db.prepare('SELECT key, value FROM settings').all().map((r) => [r.key, r.value]));
+
+function audit(db, user, action, entity, entityId, details) {
+  db.prepare('INSERT INTO audit_log (user_id, action, entity, entity_id, details, created_at) VALUES (?,?,?,?,?,?)')
+    .run(user ? user.id : null, action, entity || null, entityId || null, details ? JSON.stringify(details) : null, now());
+}
+
+/* ---------------- products ---------------- */
+const PRODUCT_SELECT = `
+  SELECT p.*, c.name AS category_name, s.name AS subcategory_name, u.name AS unit_name,
+         COALESCE(st.qty_milli,0) AS stock_milli
+  FROM products p
+  LEFT JOIN categories c ON c.id = p.category_id
+  LEFT JOIN categories s ON s.id = p.subcategory_id
+  LEFT JOIN units u ON u.id = p.unit_id
+  LEFT JOIN stock st ON st.product_id = p.id AND st.warehouse_id = 1`;
+
+function listProducts(db, f = {}) {
+  let sql = PRODUCT_SELECT;
+  const where = [];
+  const args = [];
+  if (f.q) { where.push('(p.name LIKE ? OR p.sku LIKE ? OR p.barcode LIKE ? OR p.custom_barcode LIKE ?)'); const q = '%' + f.q + '%'; args.push(q, q, q, q); }
+  if (f.category_id) { where.push('(p.category_id = ? OR p.subcategory_id = ?)'); args.push(f.category_id, f.category_id); }
+  if (f.status === 'active') where.push('p.is_active = 1');
+  if (f.status === 'inactive') where.push('p.is_active = 0');
+  if (f.stock === 'low') where.push('COALESCE(st.qty_milli,0) > 0 AND COALESCE(st.qty_milli,0) <= p.min_stock_milli');
+  if (f.stock === 'out') where.push('COALESCE(st.qty_milli,0) <= 0');
+  if (where.length) sql += ' WHERE ' + where.join(' AND ');
+  sql += ' ORDER BY p.name LIMIT 500';
+  return db.prepare(sql).all(...args);
+}
+
+function getProduct(db, id) {
+  return db.prepare(PRODUCT_SELECT + ' WHERE p.id = ?').get(id);
+}
+
+function saveProduct(db, data, user) {
+  const id = data.id || null;
+  const clean = {
+    sku: String(data.sku || '').trim(),
+    barcode: (String(data.barcode || '').trim() || null),
+    custom_barcode: (String(data.custom_barcode || '').trim() || null),
+    name: String(data.name || '').trim(),
+    description: data.description || null,
+    category_id: data.category_id || null,
+    subcategory_id: data.subcategory_id || null,
+    brand: data.brand || null,
+    unit_id: data.unit_id || null,
+    purchase_price_cents: Math.round(data.purchase_price_cents || 0),
+    retail_price_cents: Math.round(data.retail_price_cents || 0),
+    half_wholesale_cents: Math.round(data.half_wholesale_cents || 0),
+    wholesale_cents: Math.round(data.wholesale_cents || 0),
+    min_stock_milli: Math.round(data.min_stock_milli || 0),
+    storage_location: data.storage_location || null,
+    image: data.image || null,
+    is_active: data.is_active === false ? 0 : 1,
+  };
+  if (!clean.name) return { ok: false, error: 'اسم المنتج مطلوب' };
+  if (!clean.sku) return { ok: false, error: 'كود SKU مطلوب' };
+  if (!clean.unit_id) return { ok: false, error: 'وحدة القياس مطلوبة' };
+
+  const dup = (col, val) => val && db.prepare(`SELECT id, name FROM products WHERE ${col} = ? AND id IS NOT ?`).get(val, id);
+  for (const [col, val, label] of [['sku', clean.sku, 'كود SKU'], ['barcode', clean.barcode, 'الباركود'], ['custom_barcode', clean.custom_barcode, 'الباركود الداخلي']]) {
+    const d = dup(col, val);
+    if (d) return { ok: false, error: `${label} مستخدم بالفعل في: ${d.name}` };
+  }
+
+  if (id) {
+    db.prepare(`UPDATE products SET sku=@sku, barcode=@barcode, custom_barcode=@custom_barcode, name=@name, description=@description,
+      category_id=@category_id, subcategory_id=@subcategory_id, brand=@brand, unit_id=@unit_id,
+      purchase_price_cents=@purchase_price_cents, retail_price_cents=@retail_price_cents,
+      half_wholesale_cents=@half_wholesale_cents, wholesale_cents=@wholesale_cents,
+      min_stock_milli=@min_stock_milli, storage_location=@storage_location, image=@image, is_active=@is_active, updated_at=@u
+      WHERE id=@id`).run({ ...clean, u: now(), id });
+    audit(db, user, 'product.update', 'product', id, { name: clean.name, prices: [clean.retail_price_cents, clean.half_wholesale_cents, clean.wholesale_cents] });
+  } else {
+    const info = db.prepare(`INSERT INTO products (sku, barcode, custom_barcode, name, description, category_id, subcategory_id, brand, unit_id,
+      purchase_price_cents, retail_price_cents, half_wholesale_cents, wholesale_cents, cost_cents, min_stock_milli, storage_location, image, is_active, created_at, updated_at)
+      VALUES (@sku,@barcode,@custom_barcode,@name,@description,@category_id,@subcategory_id,@brand,@unit_id,
+      @purchase_price_cents,@retail_price_cents,@half_wholesale_cents,@wholesale_cents,@purchase_price_cents,@min_stock_milli,@storage_location,@image,@is_active,@n,@n)`)
+      .run({ ...clean, n: now() });
+    db.prepare('INSERT OR IGNORE INTO stock (product_id, warehouse_id, qty_milli) VALUES (?,1,0)').run(info.lastInsertRowid);
+    audit(db, user, 'product.create', 'product', info.lastInsertRowid, { name: clean.name, sku: clean.sku });
+    return { ok: true, id: info.lastInsertRowid };
+  }
+  return { ok: true, id };
+}
+
+function setProductActive(db, id, active, user) {
+  db.prepare('UPDATE products SET is_active=?, updated_at=? WHERE id=?').run(active ? 1 : 0, now(), id);
+  audit(db, user, active ? 'product.activate' : 'product.deactivate', 'product', id, {});
+  return { ok: true };
+}
+
+function productMovements(db, id) {
+  return db.prepare(`SELECT m.*, u.name AS user_name FROM stock_movements m LEFT JOIN users u ON u.id = m.user_id
+    WHERE m.product_id = ? ORDER BY m.created_at DESC, m.id DESC LIMIT 100`).all(id);
+}
+
+function adjustStock(db, { product_id, qty_milli, kind, note }, user) {
+  const p = getProduct(db, product_id);
+  if (!p) return { ok: false, error: 'المنتج غير موجود' };
+  const tx = db.transaction(() => {
+    db.prepare('UPDATE stock SET qty_milli = qty_milli + ? WHERE product_id=? AND warehouse_id=1').run(qty_milli, product_id);
+    db.prepare(`INSERT INTO stock_movements (product_id, warehouse_id, kind, qty_milli, unit_cost_cents, ref_type, note, user_id, created_at)
+      VALUES (?,1,?,?,?, 'manual', ?, ?, ?)`).run(product_id, kind || 'adjustment', qty_milli, p.cost_cents, note || null, user ? user.id : null, now());
+    audit(db, user, 'stock.adjust', 'product', product_id, { qty_milli, kind, note });
+  });
+  tx();
+  return { ok: true };
+}
+
+/* moving weighted average cost — used by purchases (phase 2) and opening stock */
+function applyIncomingCost(db, product_id, in_qty_milli, in_unit_cost_cents) {
+  const p = db.prepare('SELECT cost_cents, COALESCE((SELECT qty_milli FROM stock WHERE product_id=? AND warehouse_id=1),0) q FROM products WHERE id=?').get(product_id, product_id);
+  const oldQty = Math.max(0, p.q);
+  const newQty = oldQty + in_qty_milli;
+  const newCost = newQty > 0 ? Math.round((oldQty * p.cost_cents + in_qty_milli * in_unit_cost_cents) / newQty) : in_unit_cost_cents;
+  db.prepare('UPDATE products SET cost_cents=? WHERE id=?').run(newCost, product_id);
+  return newCost;
+}
+
+/* ---------------- categories & units ---------------- */
+function listCategories(db) {
+  const all = db.prepare('SELECT * FROM categories ORDER BY parent_id IS NOT NULL, name').all();
+  const counts = Object.fromEntries(db.prepare('SELECT category_id id, COUNT(*) n FROM products WHERE is_active=1 GROUP BY category_id').all().map((r) => [r.id, r.n]));
+  const subCounts = Object.fromEntries(db.prepare('SELECT subcategory_id id, COUNT(*) n FROM products WHERE is_active=1 GROUP BY subcategory_id').all().map((r) => [r.id, r.n]));
+  const roots = all.filter((c) => !c.parent_id);
+  return roots.map((c) => ({
+    ...c,
+    product_count: counts[c.id] || 0,
+    subs: all.filter((s) => s.parent_id === c.id).map((s) => ({ ...s, product_count: subCounts[s.id] || 0 })),
+  }));
+}
+
+function saveCategory(db, data, user) {
+  const name = String(data.name || '').trim();
+  if (!name) return { ok: false, error: 'اسم التصنيف مطلوب' };
+  const parent = data.parent_id || null;
+  const dup = db.prepare('SELECT id FROM categories WHERE name=? AND IFNULL(parent_id,0)=IFNULL(?,0)').get(name, parent);
+  if (dup && dup.id !== data.id) return { ok: false, error: 'التصنيف موجود بالفعل' };
+  if (data.id) {
+    db.prepare('UPDATE categories SET name=?, parent_id=? WHERE id=?').run(name, parent, data.id);
+    audit(db, user, 'category.update', 'category', data.id, { name });
+    return { ok: true, id: data.id };
+  }
+  const info = db.prepare('INSERT INTO categories (name, parent_id, created_at) VALUES (?,?,?)').run(name, parent, now());
+  audit(db, user, 'category.create', 'category', info.lastInsertRowid, { name });
+  return { ok: true, id: info.lastInsertRowid };
+}
+
+function deleteCategory(db, id, user) {
+  const used = db.prepare('SELECT COUNT(*) n FROM products WHERE category_id=? OR subcategory_id=?').get(id, id).n;
+  if (used) return { ok: false, error: `التصنيف مستخدم في ${used} منتج — لا يمكن حذفه` };
+  const kids = db.prepare('SELECT COUNT(*) n FROM categories WHERE parent_id=?').get(id).n;
+  if (kids) return { ok: false, error: 'التصنيف عليه تصنيفات فرعية — احذفها أو انقلها أولًا' };
+  db.prepare('DELETE FROM categories WHERE id=?').run(id);
+  audit(db, user, 'category.delete', 'category', id, {});
+  return { ok: true };
+}
+
+const listUnits = (db) => db.prepare('SELECT * FROM units WHERE is_active=1 ORDER BY id').all();
+
+/* ---------------- customers & suppliers ---------------- */
+const listCustomers = (db) => db.prepare(`SELECT c.*, (SELECT COUNT(*) FROM invoices i WHERE i.customer_id=c.id AND i.status='committed') invoices_count
+  FROM customers c ORDER BY c.name`).all();
+
+function saveCustomer(db, data, user) {
+  const name = String(data.name || '').trim();
+  if (!name) return { ok: false, error: 'اسم العميل مطلوب' };
+  const vals = [name, data.phone || null, data.address || null, Math.round(data.credit_limit_cents || 0)];
+  if (data.id) {
+    db.prepare('UPDATE customers SET name=?, phone=?, address=?, credit_limit_cents=? WHERE id=?').run(...vals, data.id);
+    audit(db, user, 'customer.update', 'customer', data.id, { name });
+    return { ok: true, id: data.id };
+  }
+  const info = db.prepare('INSERT INTO customers (name, phone, address, credit_limit_cents, created_at) VALUES (?,?,?,?,?)').run(...vals, now());
+  audit(db, user, 'customer.create', 'customer', info.lastInsertRowid, { name });
+  return { ok: true, id: info.lastInsertRowid };
+}
+
+const listSuppliers = (db) => db.prepare('SELECT * FROM suppliers ORDER BY name').all();
+
+/* ---------------- invoices ---------------- */
+function nextInvoiceNumber(db) {
+  const prefix = getSetting(db, 'invoice_prefix', 'INV-');
+  const last = db.prepare("SELECT number FROM invoices ORDER BY id DESC LIMIT 1").get();
+  let n = 1;
+  if (last) {
+    const m = String(last.number).match(/(\d+)$/);
+    if (m) n = parseInt(m[1], 10) + 1;
+  }
+  return prefix + String(n).padStart(5, '0');
+}
+
+function priceFor(product, level) {
+  if (level === 'half') return product.half_wholesale_cents || product.retail_price_cents;
+  if (level === 'whole') return product.wholesale_cents || product.retail_price_cents;
+  return product.retail_price_cents;
+}
+
+function verifyApprover(db, password) {
+  if (!password) return null;
+  const users = db.prepare("SELECT * FROM users WHERE is_active=1 AND role = 'admin'").all();
+  return users.find((u) => checkPassword(password, u.password_hash)) || null;
+}
+
+function commitInvoice(db, payload, user) {
+  const token = payload.client_token || null;
+  if (token) {
+    const ex = db.prepare('SELECT id FROM invoices WHERE client_token=?').get(token);
+    if (ex) return { ok: true, duplicate: true, invoice: getInvoice(db, ex.id) };
+  }
+  const items = (payload.items || []).filter((i) => i && i.product_id && i.qty_milli > 0);
+  if (!items.length) return { ok: false, error: 'الفاتورة فاضية' };
+
+  const level = ['retail', 'half', 'whole'].includes(payload.price_level) ? payload.price_level : 'retail';
+  const products = items.map((i) => ({ ...i, p: getProduct(db, i.product_id) }));
+  if (products.some((i) => !i.p)) return { ok: false, error: 'فيه منتج مش موجود' };
+
+  const subtotal = products.reduce((s, i) => s + Math.round(priceFor(i.p, level) * i.qty_milli / 1000), 0);
+  const discount = Math.max(0, Math.round(payload.discount_cents || 0));
+  const total = subtotal - discount;
+  if (total < 0) return { ok: false, error: 'الخصم أكبر من قيمة الفاتورة' };
+
+  const maxPct = Number(getSetting(db, 'max_discount_percent', '5'));
+  const maxAmt = Number(getSetting(db, 'max_discount_amount_cents', '10000'));
+  const limit = Math.min(Math.round(subtotal * maxPct / 100), maxAmt);
+  let discountApprover = null;
+  if (discount > limit) {
+    discountApprover = verifyApprover(db, payload.approver_password);
+    if (!discountApprover) return { ok: false, error: `الخصم ${(discount / 100).toFixed(2)} ج.م أكبر من الحد المسموح (${(limit / 100).toFixed(2)} ج.م) — محتاج موافقة المدير`, needsApproval: 'discount', limit_cents: limit };
+  }
+
+  const method = payload.payment && payload.payment.method ? payload.payment.method : 'cash';
+  let cash = 0, card = 0, credit = 0;
+  if (method === 'cash') cash = total;
+  else if (method === 'card') card = total;
+  else if (method === 'credit') credit = total;
+  else if (method === 'mixed') {
+    cash = Math.round((payload.payment && payload.payment.cash_cents) || 0);
+    card = Math.round((payload.payment && payload.payment.card_cents) || 0);
+    credit = total - cash - card;
+    if (cash < 0 || card < 0 || credit < 0) return { ok: false, error: 'توزيع الدفع المختلط غلط' };
+  } else return { ok: false, error: 'طريقة دفع غير معروفة' };
+
+  let customer = null;
+  if (credit > 0) {
+    customer = payload.customer_id ? db.prepare('SELECT * FROM customers WHERE id=?').get(payload.customer_id) : null;
+    if (!customer) return { ok: false, error: 'البيع الآجل محتاج عميل' };
+  }
+
+  const allowNegative = getSetting(db, 'allow_negative_stock', '0') === '1';
+  for (const i of products) {
+    if (!allowNegative && i.p.stock_milli < i.qty_milli)
+      return { ok: false, error: `المخزون مش كافي في: ${i.p.name} (المتاح ${(i.p.stock_milli / 1000)} ${i.p.unit_name})` };
+  }
+
+  let creditApprover = null;
+  if (credit > 0 && customer) {
+    const projected = customer.balance_cents + credit;
+    if (projected > customer.credit_limit_cents) {
+      creditApprover = verifyApprover(db, payload.credit_approver_password);
+      if (!creditApprover)
+        return { ok: false, error: `تجاوز الحد الائتماني للعميل ${customer.name} (المتاح ${((customer.credit_limit_cents - customer.balance_cents) / 100).toFixed(2)} ج.م) — محتاج موافقة المدير`, needsApproval: 'credit', available_cents: customer.credit_limit_cents - customer.balance_cents };
+    }
+  }
+
+  const shift = db.prepare("SELECT id FROM shifts WHERE status='open' ORDER BY id DESC LIMIT 1").get();
+  const ts = now();
+  const run = db.transaction(() => {
+    const number = nextInvoiceNumber(db);
+    const cost = products.reduce((s, i) => s + Math.round(i.p.cost_cents * i.qty_milli / 1000), 0);
+    const info = db.prepare(`INSERT INTO invoices (number, type, customer_id, user_id, shift_id, subtotal_cents, discount_cents, total_cents,
+      paid_cash_cents, paid_card_cents, credit_cents, cost_cents, status, discount_approved_by, credit_approved_by, client_token, created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'committed', ?,?,?,?)`)
+      .run(number, 'sale', customer ? customer.id : null, user.id, shift ? shift.id : null, subtotal, discount, total,
+        cash, card, credit, cost, discountApprover ? discountApprover.id : null, creditApprover ? creditApprover.id : null, token, ts);
+    const invoiceId = info.lastInsertRowid;
+    const lineIns = db.prepare(`INSERT INTO invoice_lines (invoice_id, product_id, qty_milli, price_level, unit_price_cents, unit_cost_cents, line_total_cents)
+      VALUES (?,?,?,?,?,?,?)`);
+    const stockUpd = db.prepare('UPDATE stock SET qty_milli = qty_milli - ? WHERE product_id=? AND warehouse_id=1');
+    const moveIns = db.prepare(`INSERT INTO stock_movements (product_id, warehouse_id, kind, qty_milli, unit_cost_cents, ref_type, ref_id, note, user_id, created_at)
+      VALUES (?,1,'sale',?,?, 'invoice', ?, ?, ?, ?)`);
+    for (const i of products) {
+      const price = priceFor(i.p, level);
+      lineIns.run(invoiceId, i.p.id, i.qty_milli, level, price, i.p.cost_cents, Math.round(price * i.qty_milli / 1000));
+      stockUpd.run(i.qty_milli, i.p.id);
+      moveIns.run(i.p.id, -i.qty_milli, i.p.cost_cents, invoiceId, 'بيع فاتورة ' + number, user.id, ts);
+    }
+    const cashIns = db.prepare(`INSERT INTO cashbox_movements (kind, method, amount_cents, ref_type, ref_id, note, user_id, shift_id, created_at)
+      VALUES ('sale',?,?, 'invoice', ?, ?, ?, ?, ?)`);
+    if (cash > 0) cashIns.run('cash', cash, invoiceId, 'تحصيل فاتورة ' + number, user.id, shift ? shift.id : null, ts);
+    if (card > 0) cashIns.run('card', card, invoiceId, 'تحصيل فاتورة ' + number, user.id, shift ? shift.id : null, ts);
+    if (credit > 0 && customer) db.prepare('UPDATE customers SET balance_cents = balance_cents + ? WHERE id=?').run(credit, customer.id);
+    audit(db, user, 'invoice.create', 'invoice', invoiceId, { number, total, method, credit });
+    if (discountApprover) audit(db, discountApprover, 'discount.override', 'invoice', invoiceId, { discount, limit });
+    if (creditApprover) audit(db, creditApprover, 'credit.override', 'invoice', invoiceId, { credit, customer: customer.name });
+    return invoiceId;
+  });
+  const invoiceId = run();
+  return { ok: true, invoice: getInvoice(db, invoiceId) };
+}
+
+function getInvoice(db, id) {
+  const inv = db.prepare(`SELECT i.*, c.name AS customer_name, u.name AS cashier_name
+    FROM invoices i LEFT JOIN customers c ON c.id=i.customer_id LEFT JOIN users u ON u.id=i.user_id WHERE i.id=?`).get(id);
+  if (!inv) return null;
+  inv.lines = db.prepare(`SELECT l.*, p.name, p.sku, un.name AS unit_name FROM invoice_lines l
+    JOIN products p ON p.id=l.product_id JOIN units un ON un.id=p.unit_id WHERE l.invoice_id=?`).all(id);
+  return inv;
+}
+
+function listInvoices(db, f = {}) {
+  let sql = `SELECT i.*, c.name AS customer_name, u.name AS cashier_name FROM invoices i
+    LEFT JOIN customers c ON c.id=i.customer_id LEFT JOIN users u ON u.id=i.user_id`;
+  const where = [];
+  const args = [];
+  if (f.from) { where.push('i.created_at >= ?'); args.push(f.from); }
+  if (f.to) { where.push('i.created_at <= ?'); args.push(f.to); }
+  if (f.q) { where.push('(i.number LIKE ? OR c.name LIKE ?)'); args.push('%' + f.q + '%', '%' + f.q + '%'); }
+  if (where.length) sql += ' WHERE ' + where.join(' AND ');
+  sql += ' ORDER BY i.id DESC LIMIT 200';
+  return db.prepare(sql).all(...args);
+}
+
+function cancelInvoice(db, { id, reason, approver_password }, user) {
+  const inv = getInvoice(db, id);
+  if (!inv) return { ok: false, error: 'الفاتورة غير موجودة' };
+  if (inv.status === 'cancelled') return { ok: false, error: 'الفاتورة ملغية بالفعل' };
+  if (!reason || !String(reason).trim()) return { ok: false, error: 'سبب الإلغاء مطلوب' };
+  const approver = verifyApprover(db, approver_password);
+  if (!approver) return { ok: false, error: 'إلغاء الفاتورة محتاج كلمة سر مدير المحل' };
+  const ts = now();
+  const run = db.transaction(() => {
+    db.prepare("UPDATE invoices SET status='cancelled', cancel_reason=?, cancelled_by=? WHERE id=?").run(String(reason).trim(), approver.id, id);
+    const stockUpd = db.prepare('UPDATE stock SET qty_milli = qty_milli + ? WHERE product_id=? AND warehouse_id=1');
+    const moveIns = db.prepare(`INSERT INTO stock_movements (product_id, warehouse_id, kind, qty_milli, unit_cost_cents, ref_type, ref_id, note, user_id, created_at)
+      VALUES (?,1,'sale_return',?,?, 'invoice_cancel', ?, ?, ?, ?)`);
+    for (const l of inv.lines) {
+      stockUpd.run(l.qty_milli, l.product_id);
+      moveIns.run(l.product_id, l.qty_milli, l.unit_cost_cents, id, 'إلغاء فاتورة ' + inv.number, user.id, ts);
+    }
+    const cashIns = db.prepare(`INSERT INTO cashbox_movements (kind, method, amount_cents, ref_type, ref_id, note, user_id, created_at)
+      VALUES ('refund',?,?, 'invoice_cancel', ?, ?, ?, ?)`);
+    if (inv.paid_cash_cents) cashIns.run('cash', -inv.paid_cash_cents, id, 'إلغاء فاتورة ' + inv.number, user.id, ts);
+    if (inv.paid_card_cents) cashIns.run('card', -inv.paid_card_cents, id, 'إلغاء فاتورة ' + inv.number, user.id, ts);
+    if (inv.credit_cents && inv.customer_id) db.prepare('UPDATE customers SET balance_cents = balance_cents - ? WHERE id=?').run(inv.credit_cents, inv.customer_id);
+    audit(db, user, 'invoice.cancel', 'invoice', id, { number: inv.number, reason, approved_by: approver.name });
+  });
+  run();
+  return { ok: true, invoice: getInvoice(db, id) };
+}
+
+/* ---------------- held invoices ---------------- */
+const listHeld = (db, user) => db.prepare('SELECT * FROM held_invoices WHERE user_id=? ORDER BY id DESC').all(user.id);
+function holdInvoice(db, payload, user) {
+  const label = payload.label || 'فاتورة معلقة';
+  const info = db.prepare('INSERT INTO held_invoices (label, user_id, customer_id, payload, created_at) VALUES (?,?,?,?,?)')
+    .run(label, user.id, payload.customer_id || null, JSON.stringify(payload), now());
+  return { ok: true, id: info.lastInsertRowid };
+}
+function dropHeld(db, id) { db.prepare('DELETE FROM held_invoices WHERE id=?').run(id); return { ok: true }; }
+
+/* ---------------- dashboard ---------------- */
+function dayRange(d) {
+  const start = new Date(d); start.setHours(0, 0, 0, 0);
+  const end = new Date(d); end.setHours(23, 59, 59, 999);
+  return [start.toISOString(), end.toISOString()];
+}
+
+function dashboard(db) {
+  const [from, to] = dayRange(new Date());
+  const q = (sql, ...a) => db.prepare(sql).get(...a);
+  const sales = q("SELECT COALESCE(SUM(total_cents),0) t, COUNT(*) n FROM invoices WHERE status='committed' AND created_at BETWEEN ? AND ?", from, to);
+  const salesCost = q("SELECT COALESCE(SUM(cost_cents),0) c FROM invoices WHERE status='committed' AND created_at BETWEEN ? AND ?", from, to);
+  const expenses = q('SELECT COALESCE(SUM(amount_cents),0) t FROM expenses WHERE created_at BETWEEN ? AND ?', from, to);
+  const cashbox = q("SELECT COALESCE(SUM(amount_cents),0) t FROM cashbox_movements WHERE method='cash'");
+  const debts = q('SELECT COALESCE(SUM(balance_cents),0) t FROM customers');
+  const payables = q('SELECT COALESCE(SUM(balance_cents),0) t FROM suppliers');
+  const low = q('SELECT COUNT(*) n FROM products p JOIN stock s ON s.product_id=p.id WHERE p.is_active=1 AND s.qty_milli>0 AND s.qty_milli<=p.min_stock_milli');
+  const out = q('SELECT COUNT(*) n FROM products p JOIN stock s ON s.product_id=p.id WHERE p.is_active=1 AND s.qty_milli<=0');
+  const stagnantDays = Number(getSetting(db, 'stagnant_days', '90'));
+  const cutoff = new Date(Date.now() - stagnantDays * 864e5).toISOString();
+  const stagnant = q(`SELECT COUNT(*) n FROM products p WHERE p.is_active=1 AND NOT EXISTS (
+      SELECT 1 FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id
+      WHERE l.product_id=p.id AND i.status='committed' AND i.created_at >= ?)`, cutoff);
+  const latest = db.prepare(`SELECT a.created_at, a.action, a.details, u.name AS user_name FROM audit_log a
+    LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id DESC LIMIT 8`).all();
+  return {
+    sales_cents: sales.t, sales_count: sales.n,
+    profit_cents: sales.t - salesCost.c - expenses.t,
+    purchases_cents: 0,
+    expenses_cents: expenses.t,
+    cashbox_cents: cashbox.t,
+    debts_cents: debts.t,
+    payables_cents: payables.t,
+    low_stock: low.n, out_stock: out.n, stagnant: stagnant.n,
+    stagnant_days: stagnantDays,
+    latest,
+  };
+}
+
+/* ---------------- settings & auth ---------------- */
+function updateSettings(db, patch, user) {
+  const up = db.prepare('INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
+  const tx = db.transaction(() => { for (const [k, v] of Object.entries(patch)) up.run(k, String(v)); });
+  tx();
+  audit(db, user, 'settings.update', 'settings', null, patch);
+  return { ok: true, settings: settingsAll(db) };
+}
+
+function login(db, { email, password }) {
+  const u = db.prepare('SELECT * FROM users WHERE lower(email)=lower(?) AND is_active=1').get(String(email || '').trim());
+  if (!u || !checkPassword(password, u.password_hash)) return { ok: false, error: 'الإيميل أو كلمة السر غلط' };
+  const { password_hash, ...safe } = u;
+  return { ok: true, user: safe };
+}
+
+function verifyManager(db, password) {
+  const u = verifyApprover(db, password);
+  return u ? { ok: true, user: { id: u.id, name: u.name, role: u.role } } : { ok: false, error: 'كلمة سر مدير المحل غلط' };
+}
+
+module.exports = {
+  settingsAll, getSetting, audit, listProducts, getProduct, saveProduct, setProductActive, productMovements, adjustStock,
+  applyIncomingCost, listCategories, saveCategory, deleteCategory, listUnits, listCustomers, saveCustomer, listSuppliers,
+  commitInvoice, getInvoice, listInvoices, cancelInvoice, listHeld, holdInvoice, dropHeld, dashboard, updateSettings,
+  login, verifyManager, priceFor,
+};
+
+/* ================= phase 2 ================= */
+function nextNumber(db, table, prefix) {
+  const last = db.prepare(`SELECT number FROM ${table} ORDER BY id DESC LIMIT 1`).get();
+  let n = 1;
+  if (last) { const m = String(last.number).match(/(\d+)$/); if (m) n = parseInt(m[1], 10) + 1; }
+  return prefix + String(n).padStart(5, '0');
+}
+
+function saveSupplier(db, data, user) {
+  const name = String(data.name || '').trim();
+  if (!name) return { ok: false, error: 'اسم المورد مطلوب' };
+  const vals = [name, data.phone || null, data.address || null];
+  if (data.id) {
+    db.prepare('UPDATE suppliers SET name=?, phone=?, address=? WHERE id=?').run(...vals, data.id);
+    audit(db, user, 'supplier.update', 'supplier', data.id, { name });
+    return { ok: true, id: data.id };
+  }
+  const info = db.prepare('INSERT INTO suppliers (name, phone, address, created_at) VALUES (?,?,?,?)').run(...vals, now());
+  audit(db, user, 'supplier.create', 'supplier', info.lastInsertRowid, { name });
+  return { ok: true, id: info.lastInsertRowid };
+}
+
+function commitPurchase(db, payload, user) {
+  const items = (payload.items || []).filter((i) => i.product_id && i.qty_milli > 0);
+  if (!items.length) return { ok: false, error: 'فاتورة المشتريات فاضية' };
+  const supplier = db.prepare('SELECT * FROM suppliers WHERE id=?').get(payload.supplier_id);
+  if (!supplier) return { ok: false, error: 'اختار المورد' };
+  const method = ['cash', 'credit', 'partial'].includes(payload.pay_method) ? payload.pay_method : 'cash';
+  const subtotal = items.reduce((s, i) => s + Math.round(i.unit_cost_cents * i.qty_milli / 1000), 0);
+  let paid = method === 'cash' ? subtotal : method === 'credit' ? 0 : Math.round(payload.paid_cents || 0);
+  if (paid < 0 || paid > subtotal) return { ok: false, error: 'المدفوع لازم يكون بين صفر وإجمالي الفاتورة' };
+  const credit = subtotal - paid;
+  const ts = now();
+
+  const run = db.transaction(() => {
+    const number = nextNumber(db, 'purchases', 'PUR-');
+    const pid = db.prepare(`INSERT INTO purchases (number, supplier_id, user_id, subtotal_cents, paid_cents, credit_cents, pay_method, created_at)
+      VALUES (?,?,?,?,?,?,?,?)`).run(number, supplier.id, user.id, subtotal, paid, credit, method, ts).lastInsertRowid;
+    const lineIns = db.prepare(`INSERT INTO purchase_lines (purchase_id, product_id, qty_milli, unit_cost_cents, line_total_cents, cost_after_cents) VALUES (?,?,?,?,?,?)`);
+    for (const i of items) {
+      const newCost = applyIncomingCost(db, i.product_id, i.qty_milli, i.unit_cost_cents); // moving weighted average
+      db.prepare('UPDATE stock SET qty_milli = qty_milli + ? WHERE product_id=? AND warehouse_id=1').run(i.qty_milli, i.product_id);
+      db.prepare(`INSERT INTO stock_movements (product_id, warehouse_id, kind, qty_milli, unit_cost_cents, ref_type, ref_id, note, user_id, created_at)
+        VALUES (?,1,'purchase',?,?, 'purchase', ?, ?, ?, ?)`).run(i.product_id, i.qty_milli, i.unit_cost_cents, pid, 'مشتريات ' + number, user.id, ts);
+      lineIns.run(pid, i.product_id, i.qty_milli, i.unit_cost_cents, Math.round(i.unit_cost_cents * i.qty_milli / 1000), newCost);
+    }
+    if (paid > 0) {
+      db.prepare(`INSERT INTO cashbox_movements (kind, method, amount_cents, ref_type, ref_id, note, user_id, created_at)
+        VALUES ('purchase_payment','cash',?, 'purchase', ?, ?, ?, ?)`).run(-paid, pid, 'سداد مشتريات ' + number, user.id, ts);
+    }
+    if (credit > 0) db.prepare('UPDATE suppliers SET balance_cents = balance_cents + ? WHERE id=?').run(credit, supplier.id);
+    audit(db, user, 'purchase.create', 'purchase', pid, { number, total: subtotal, paid, credit, method });
+    return pid;
+  });
+  const id = run();
+  return { ok: true, purchase: getPurchase(db, id) };
+}
+
+function getPurchase(db, id) {
+  const p = db.prepare(`SELECT p.*, s.name AS supplier_name, u.name AS user_name FROM purchases p
+    JOIN suppliers s ON s.id=p.supplier_id JOIN users u ON u.id=p.user_id WHERE p.id=?`).get(id);
+  if (!p) return null;
+  p.lines = db.prepare(`SELECT l.*, pr.name, pr.sku, un.name AS unit_name FROM purchase_lines l
+    JOIN products pr ON pr.id=l.product_id JOIN units un ON un.id=pr.unit_id WHERE l.purchase_id=?`).all(id);
+  return p;
+}
+
+const listPurchases = (db) => db.prepare(`SELECT p.*, s.name AS supplier_name, u.name AS user_name FROM purchases p
+  JOIN suppliers s ON s.id=p.supplier_id JOIN users u ON u.id=p.user_id ORDER BY p.id DESC LIMIT 200`).all();
+
+function paySupplier(db, { supplier_id, amount_cents, method, note }, user) {
+  const sup = db.prepare('SELECT * FROM suppliers WHERE id=?').get(supplier_id);
+  if (!sup) return { ok: false, error: 'المورد غير موجود' };
+  const amount = Math.round(amount_cents || 0);
+  if (amount <= 0) return { ok: false, error: 'المبلغ لازم يكون أكبر من صفر' };
+  if (amount > sup.balance_cents) return { ok: false, error: `المبلغ أكبر من المستحق (${(sup.balance_cents / 100).toFixed(2)} ج.م)` };
+  const ts = now();
+  db.transaction(() => {
+    db.prepare('INSERT INTO supplier_payments (supplier_id, amount_cents, method, note, user_id, created_at) VALUES (?,?,?,?,?,?)')
+      .run(supplier_id, amount, method || 'cash', note || null, user.id, ts);
+    db.prepare('UPDATE suppliers SET balance_cents = balance_cents - ? WHERE id=?').run(amount, supplier_id);
+    db.prepare(`INSERT INTO cashbox_movements (kind, method, amount_cents, ref_type, ref_id, note, user_id, created_at)
+      VALUES ('purchase_payment',?,?, 'supplier_payment', ?, ?, ?, ?)`).run(method || 'cash', -amount, supplier_id, 'سداد مورد: ' + sup.name, user.id, ts);
+    audit(db, user, 'supplier.payment', 'supplier', supplier_id, { amount, method: method || 'cash' });
+  })();
+  return { ok: true, balance_cents: sup.balance_cents - amount };
+}
+
+function commitPurchaseReturn(db, { purchase_id, product_id, qty_milli, note }, user) {
+  const pur = getPurchase(db, purchase_id);
+  if (!pur) return { ok: false, error: 'فاتورة المشتريات غير موجودة' };
+  const line = pur.lines.find((l) => l.product_id === Number(product_id));
+  if (!line) return { ok: false, error: 'المنتج مش في الفاتورة دي' };
+  if (qty_milli <= 0 || qty_milli > line.qty_milli) return { ok: false, error: 'الكمية أكبر من الكمية المشتراة' };
+  const stock = db.prepare('SELECT qty_milli FROM stock WHERE product_id=? AND warehouse_id=1').get(product_id).qty_milli;
+  if (qty_milli > stock) return { ok: false, error: 'الكمية أكبر من المخزون الحالي' };
+  const total = Math.round(line.unit_cost_cents * qty_milli / 1000);
+  const ts = now();
+  db.transaction(() => {
+    const number = nextNumber(db, 'purchase_returns', 'PRT-');
+    db.prepare(`INSERT INTO purchase_returns (number, purchase_id, supplier_id, product_id, qty_milli, unit_cost_cents, total_cents, note, user_id, created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(number, purchase_id, pur.supplier_id, product_id, qty_milli, line.unit_cost_cents, total, note || null, user.id, ts);
+    db.prepare('UPDATE stock SET qty_milli = qty_milli - ? WHERE product_id=? AND warehouse_id=1').run(qty_milli, product_id);
+    db.prepare(`INSERT INTO stock_movements (product_id, warehouse_id, kind, qty_milli, unit_cost_cents, ref_type, ref_id, note, user_id, created_at)
+      VALUES (?,1,'purchase_return',?,?, 'purchase_return', ?, ?, ?, ?)`).run(product_id, -qty_milli, line.unit_cost_cents, purchase_id, 'مرتجع مشتريات ' + number, user.id, ts);
+    db.prepare('UPDATE suppliers SET balance_cents = balance_cents - ? WHERE id=?').run(total, pur.supplier_id);
+    db.prepare(`INSERT INTO cashbox_movements (kind, method, amount_cents, ref_type, ref_id, note, user_id, created_at)
+      VALUES ('refund','cash',?, 'purchase_return', ?, ?, ?, ?)`).run(total, purchase_id, 'مرتجع مشتريات ' + number, user.id, ts);
+    audit(db, user, 'purchase.return', 'purchase', purchase_id, { number, total, qty_milli });
+  })();
+  return { ok: true };
+}
+
+function commitSaleReturn(db, { invoice_id, lines, refund_method, reason }, user) {
+  const inv = getInvoice(db, invoice_id);
+  if (!inv) return { ok: false, error: 'الفاتورة غير موجودة' };
+  if (inv.status === 'cancelled') return { ok: false, error: 'الفاتورة ملغية' };
+  if (!reason || !String(reason).trim()) return { ok: false, error: 'سبب المرتجع مطلوب' };
+  const picked = (lines || []).filter((l) => l.qty_milli > 0);
+  if (!picked.length) return { ok: false, error: 'اختار صنف وكمية' };
+  const already = db.prepare(`SELECT COALESCE(SUM(l.qty_milli),0) q FROM sale_return_lines l JOIN sale_returns r ON r.id=l.return_id WHERE l.invoice_line_id=?`).get.bind(null);
+  let total = 0;
+  for (const p of picked) {
+    const line = inv.lines.find((l) => l.id === Number(p.invoice_line_id));
+    if (!line) return { ok: false, error: 'بند مش موجود في الفاتورة' };
+    const prev = db.prepare(`SELECT COALESCE(SUM(l.qty_milli),0) q FROM sale_return_lines l JOIN sale_returns r ON r.id=l.return_id WHERE l.invoice_line_id=?`).get(line.id).q;
+    if (p.qty_milli > line.qty_milli - prev) return { ok: false, error: `الكمية أكبر من المتاح في البند: ${line.name}` };
+    total += Math.round(line.unit_price_cents * p.qty_milli / 1000);
+  }
+  const method = ['cash', 'card', 'credit'].includes(refund_method) ? refund_method : 'cash';
+  const ts = now();
+  db.transaction(() => {
+    const number = nextNumber(db, 'sale_returns', 'SRT-');
+    const rid = db.prepare(`INSERT INTO sale_returns (number, invoice_id, customer_id, total_cents, refund_method, reason, user_id, created_at)
+      VALUES (?,?,?,?,?,?,?,?)`).run(number, invoice_id, inv.customer_id, total, method, String(reason).trim(), user.id, ts).lastInsertRowid;
+    const lineIns = db.prepare(`INSERT INTO sale_return_lines (return_id, invoice_line_id, product_id, qty_milli, unit_price_cents, restock) VALUES (?,?,?,?,?,?)`);
+    for (const p of picked) {
+      const line = inv.lines.find((l) => l.id === Number(p.invoice_line_id));
+      const restock = p.restock === false ? 0 : 1;
+      lineIns.run(rid, line.id, line.product_id, p.qty_milli, line.unit_price_cents, restock);
+      if (restock) {
+        db.prepare('UPDATE stock SET qty_milli = qty_milli + ? WHERE product_id=? AND warehouse_id=1').run(p.qty_milli, line.product_id);
+        db.prepare(`INSERT INTO stock_movements (product_id, warehouse_id, kind, qty_milli, unit_cost_cents, ref_type, ref_id, note, user_id, created_at)
+          VALUES (?,1,'sale_return',?,?, 'sale_return', ?, ?, ?, ?)`).run(line.product_id, p.qty_milli, line.unit_cost_cents, invoice_id, 'مرتجع بيع ' + number, user.id, ts);
+      } else {
+        db.prepare(`INSERT INTO stock_movements (product_id, warehouse_id, kind, qty_milli, unit_cost_cents, ref_type, ref_id, note, user_id, created_at)
+          VALUES (?,1,'damage',0,?, 'sale_return', ?, ?, ?, ?)`).run(line.product_id, line.unit_cost_cents, invoice_id, 'مرتجع تالف مش بيرجع للمخزون ' + number, user.id, ts);
+      }
+    }
+    if (method === 'credit' && inv.customer_id) db.prepare('UPDATE customers SET balance_cents = balance_cents - ? WHERE id=?').run(total, inv.customer_id);
+    else db.prepare(`INSERT INTO cashbox_movements (kind, method, amount_cents, ref_type, ref_id, note, user_id, created_at)
+      VALUES ('refund',?,?, 'sale_return', ?, ?, ?, ?)`).run(method, -total, invoice_id, 'مرتجع بيع ' + number, user.id, ts);
+    audit(db, user, 'sale.return', 'invoice', invoice_id, { number, total, method, reason: String(reason).trim() });
+  })();
+  return { ok: true };
+}
+
+const listSaleReturns = (db) => db.prepare(`SELECT r.*, i.number AS invoice_number, c.name AS customer_name, u.name AS user_name
+  FROM sale_returns r JOIN invoices i ON i.id=r.invoice_id LEFT JOIN customers c ON c.id=r.customer_id JOIN users u ON u.id=r.user_id
+  ORDER BY r.id DESC LIMIT 200`).all();
+
+const listPurchaseReturns = (db) => db.prepare(`SELECT r.*, s.name AS supplier_name, p.number AS purchase_number, pr.name AS product_name
+  FROM purchase_returns r JOIN suppliers s ON s.id=r.supplier_id JOIN purchases p ON p.id=r.purchase_id JOIN products pr ON pr.id=r.product_id
+  ORDER BY r.id DESC LIMIT 200`).all();
+
+function commitStocktake(db, { items, reason, approver_password }, user) {
+  const rows = (items || []).filter((i) => i.product_id && i.counted_milli >= 0);
+  if (!rows.length) return { ok: false, error: 'مفيش أصناف في الجرد' };
+  const approver = verifyApprover(db, approver_password);
+  if (!approver) return { ok: false, error: 'اعتماد الجرد محتاج كلمة سر مدير المحل' };
+  if (!reason || !String(reason).trim()) return { ok: false, error: 'سبب التسوية مطلوب' };
+  const ts = now();
+  db.transaction(() => {
+    const number = nextNumber(db, 'stocktakes', 'STK-');
+    const sid = db.prepare('INSERT INTO stocktakes (number, user_id, status, reason, approved_by, created_at, approved_at) VALUES (?,?,?,?,?,?,?)')
+      .run(number, user.id, 'approved', String(reason).trim(), approver.id, ts, ts).lastInsertRowid;
+    const lineIns = db.prepare('INSERT INTO stocktake_lines (stocktake_id, product_id, system_milli, counted_milli, diff_milli) VALUES (?,?,?,?,?)');
+    for (const i of rows) {
+      const cur = db.prepare('SELECT qty_milli FROM stock WHERE product_id=? AND warehouse_id=1').get(i.product_id);
+      const sys = cur ? cur.qty_milli : 0;
+      const diff = Math.round(i.counted_milli) - sys;
+      lineIns.run(sid, i.product_id, sys, Math.round(i.counted_milli), diff);
+      if (diff !== 0) {
+        db.prepare('UPDATE stock SET qty_milli = ? WHERE product_id=? AND warehouse_id=1').run(Math.round(i.counted_milli), i.product_id);
+        db.prepare(`INSERT INTO stock_movements (product_id, warehouse_id, kind, qty_milli, unit_cost_cents, ref_type, ref_id, note, user_id, created_at)
+          VALUES (?,1,'stocktake',?,?, 'stocktake', ?, ?, ?, ?)`).run(i.product_id, diff, 0, sid, 'تسوية جرد ' + number + ': ' + String(reason).trim(), user.id, ts);
+      }
+    }
+    audit(db, user, 'stocktake.approve', 'stocktake', sid, { number, reason: String(reason).trim(), approved_by: approver.name });
+  })();
+  return { ok: true };
+}
+
+const listStocktakes = (db) => db.prepare(`SELECT s.*, u.name AS user_name, a.name AS approver_name,
+  (SELECT COUNT(*) FROM stocktake_lines l WHERE l.stocktake_id=s.id) lines,
+  (SELECT COALESCE(SUM(ABS(l.diff_milli)),0) FROM stocktake_lines l WHERE l.stocktake_id=s.id) diff_total
+  FROM stocktakes s LEFT JOIN users u ON u.id=s.user_id LEFT JOIN users a ON a.id=s.approved_by ORDER BY s.id DESC LIMIT 100`).all();
+
+module.exports.saveSupplier = saveSupplier;
+module.exports.commitPurchase = commitPurchase;
+module.exports.getPurchase = getPurchase;
+module.exports.listPurchases = listPurchases;
+module.exports.paySupplier = paySupplier;
+module.exports.commitPurchaseReturn = commitPurchaseReturn;
+module.exports.commitSaleReturn = commitSaleReturn;
+module.exports.listSaleReturns = listSaleReturns;
+module.exports.listPurchaseReturns = listPurchaseReturns;
+module.exports.commitStocktake = commitStocktake;
+module.exports.listStocktakes = listStocktakes;

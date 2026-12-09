@@ -1,0 +1,104 @@
+'use strict';
+/* One dispatcher shared by the Electron main process and the local dev server. */
+const S = require('./services');
+const { audit } = require('./services');
+
+function build(db, opts = {}) {
+  const fs = require('fs');
+  const path = require('path');
+  const crypto = require('crypto');
+  const imagesDir = opts.imagesDir || path.join(process.cwd(), 'data', 'images');
+  const session = { user: null };
+  const need = () => {
+    if (!session.user) throw new Error('لازم تسجل دخول الأول');
+    return session.user;
+  };
+
+  const ADMIN_ONLY = new Set([
+    'settings.update', 'dashboard.get',
+    'products.save', 'products.setActive', 'products.adjustStock', 'products.movements',
+    'categories.save', 'categories.delete', 'customers.save',
+    'suppliers.save', 'suppliers.pay', 'suppliers.list',
+    'purchases.list', 'purchases.get', 'purchases.create', 'purchases.return', 'purchases.returns',
+    'returns.sale.create', 'stocktakes.list', 'stocktakes.create',
+    'images.save', 'images.remove',
+  ]);
+
+  const H = {
+    'auth.login': (p) => { const r = S.login(db, p); if (r.ok) session.user = r.user; return r; },
+    'auth.logout': () => { session.user = null; return { ok: true }; },
+    'auth.me': () => ({ ok: !!session.user, user: session.user }),
+    'auth.verifyManager': (p) => S.verifyManager(db, p.password),
+
+    'images.save': (p) => {
+      const m = String(p.dataUrl || '').match(/^data:image\/(png|jpe?g|webp|gif);base64,(.+)$/);
+      if (!m) return { ok: false, error: 'الملف لازم يكون صورة PNG أو JPG أو WEBP' };
+      const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
+      const dir = path.join(imagesDir, 'products');
+      fs.mkdirSync(dir, { recursive: true });
+      const name = crypto.randomBytes(8).toString('hex') + '.' + ext;
+      const buf = Buffer.from(m[2], 'base64');
+      if (buf.length > 8 * 1024 * 1024) return { ok: false, error: 'الصورة أكبر من ٨ ميجا' };
+      fs.writeFileSync(path.join(dir, name), buf);
+      audit(db, session.user, 'product.image', 'product', p.product_id || null, { file: name });
+      return { ok: true, image: 'images/products/' + name };
+    },
+    'images.remove': (p) => {
+      const rel = String(p.image || '');
+      if (!rel.startsWith('images/products/')) return { ok: false, error: 'الصورة دي مش من صور البرنامج' };
+      const file = path.join(imagesDir, rel.replace('images/', ''));
+      try { if (fs.existsSync(file)) fs.unlinkSync(file); } catch (e) {}
+      return { ok: true };
+    },
+    'settings.get': () => ({ ok: true, settings: S.settingsAll(db) }),
+    'settings.update': (p) => S.updateSettings(db, p.patch || {}, need()),
+
+    'dashboard.get': () => S.dashboard(db),
+
+    'products.list': (p) => S.listProducts(db, p || {}),
+    'products.get': (p) => S.getProduct(db, p.id),
+    'products.save': (p) => S.saveProduct(db, p.product || {}, need()),
+    'products.setActive': (p) => S.setProductActive(db, p.id, !!p.active, need()),
+    'products.movements': (p) => S.productMovements(db, p.id),
+    'products.adjustStock': (p) => S.adjustStock(db, p, need()),
+
+    'categories.list': () => S.listCategories(db),
+    'categories.save': (p) => S.saveCategory(db, p.category || {}, need()),
+    'categories.delete': (p) => S.deleteCategory(db, p.id, need()),
+    'units.list': () => S.listUnits(db),
+
+    'customers.list': () => S.listCustomers(db),
+    'customers.save': (p) => S.saveCustomer(db, p.customer || {}, need()),
+    'suppliers.list': () => S.listSuppliers(db),
+
+    'suppliers.save': (p) => S.saveSupplier(db, p.supplier || {}, need()),
+    'suppliers.pay': (p) => S.paySupplier(db, p, need()),
+    'purchases.list': () => S.listPurchases(db),
+    'purchases.get': (p) => S.getPurchase(db, p.id),
+    'purchases.create': (p) => S.commitPurchase(db, p, need()),
+    'purchases.return': (p) => S.commitPurchaseReturn(db, p, need()),
+    'purchases.returns': () => S.listPurchaseReturns(db),
+    'returns.sale.create': (p) => S.commitSaleReturn(db, p, need()),
+    'returns.sale.list': () => S.listSaleReturns(db),
+    'stocktakes.list': () => S.listStocktakes(db),
+    'stocktakes.create': (p) => S.commitStocktake(db, p, need()),
+    'invoices.create': (p) => S.commitInvoice(db, p, need()),
+    'invoices.list': (p) => S.listInvoices(db, p || {}),
+    'invoices.get': (p) => S.getInvoice(db, p.id),
+    'invoices.cancel': (p) => S.cancelInvoice(db, p, need()),
+
+    'held.list': () => S.listHeld(db, need()),
+    'held.save': (p) => S.holdInvoice(db, p, need()),
+    'held.drop': (p) => S.dropHeld(db, p.id),
+  };
+
+  return async function dispatch(channel, payload) {
+    const fn = H[channel];
+    if (!fn) throw new Error('unknown channel: ' + channel);
+    if (ADMIN_ONLY.has(channel) && (!session.user || session.user.role !== 'admin'))
+      throw new Error('الشاشة دي لمدير المحل بس');
+    return fn(payload || {});
+  };
+}
+
+module.exports = { build };
