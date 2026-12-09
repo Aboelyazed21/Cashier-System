@@ -1000,3 +1000,96 @@ input[inputmode="decimal"],input[inputmode="numeric"],input[type="number"]{direc
   .receipt-pad,.view.is-active .receipt-pad{padding:0!important;display:block!important}
   .install-bar,.backup-banner,.toast{display:none!important}
 }
+
+/* ================= responsive: phone to wide desktop ================= */
+html,body{height:100%}
+.app{height:100vh;height:100dvh}
+.view-pad{min-width:0}
+img,svg{max-width:100%}
+
+/* dialogs: fixed header + actions, scrolling middle, never taller than the window */
+.modal-layer{padding:16px;overflow:hidden}
+.modal{display:flex;flex-direction:column;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow:hidden;width:min(460px,100%)}
+.modal.modal-wide{width:min(760px,100%)}
+.modal-head{flex:none}
+.modal-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 4px 4px;margin:0 -4px}
+.modal-actions{flex:none;margin-top:0!important;padding-top:12px;border-top:1px solid var(--line-2);background:#fff;flex-wrap:wrap}
+.modal-actions .primary-btn,.modal-actions .pay-btn{min-height:44px}
+
+/* tables scroll sideways instead of squashing */
+.panel{overflow-x:auto;max-width:100%}
+.panel .rtable-head,.panel .rtable-row{min-width:640px}
+.mhead{flex-wrap:wrap}
+.mhead-acts{flex-wrap:wrap}
+.filter-row{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+
+.logout-btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--paper,#fff);color:var(--ink);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap}
+.logout-btn svg{width:16px;height:16px;flex:none}
+.logout-btn:hover{background:#FCF3F0;border-color:#E3C2B8;color:#9A3A22}
+.tb-right{display:flex;align-items:center;gap:12px}
+
+@media (max-width:1280px){
+  .ticket{width:330px;flex-basis:330px}
+  .rep-layout{grid-template-columns:1fr}
+  .rep-side{display:flex;flex-wrap:wrap;gap:8px}
+}
+@media (max-width:1080px){
+  .set-grid,.two-col,.fgrid.cols-3{grid-template-columns:1fr}
+  .ticket{width:300px;flex-basis:300px}
+  .view-pad{padding:16px}
+}
+/* tablet and phone: the left rail becomes a scrolling bar on top, the invoice sits under the products */
+@media (max-width:920px){
+  .app{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto minmax(0,1fr)}
+  .rail{display:flex!important;flex-direction:row;width:100%!important;height:58px;padding:0 8px;gap:6px;align-items:center;border-inline:0}
+  .rail-brand{display:none}
+  .rail-nav{flex-direction:row;flex:1;overflow-x:auto;overflow-y:hidden;margin:0;justify-content:flex-start;gap:2px;-webkit-overflow-scrolling:touch}
+  .rail-btn{flex:none;width:62px!important;height:50px}
+  .rail-user{margin:0;flex:none;width:44px;height:40px}
+  .pos-row{flex-direction:column;overflow-y:auto}
+  .pos-row .view{flex:none;min-height:60vh}
+  .ticket{position:static!important;inset:auto!important;width:100%!important;flex:none;height:auto!important;min-height:420px;border-radius:0!important;border-top:1px solid var(--line);box-shadow:none!important}
+  .topbar{padding-inline:12px;gap:8px}
+  .tb-clock{display:none}
+  .tb-search{flex:1;max-width:none!important}
+  .rep-layout{grid-template-columns:1fr}
+  .view-pad{padding:12px}
+  .modal-layer{padding:8px}
+  .modal{max-height:calc(100dvh - 16px);border-radius:16px;padding:16px 14px 12px}
+  .fgrid,.ex-grid{grid-template-columns:1fr}
+  .ex-add{grid-template-columns:1fr 90px auto}
+  .kpi-row{grid-template-columns:repeat(2,1fr)}
+  .stat-row,.stat-row.six{grid-template-columns:repeat(2,1fr)}
+}
+@media (max-width:560px){
+  .logout-btn span{display:none}
+  .logout-btn{padding:0;width:40px;min-width:40px;justify-content:center}
+  .kpi-row,.stat-row,.stat-row.six{grid-template-columns:1fr}
+  .filter-row{grid-template-columns:1fr}
+  .pgrid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+  .login-users{grid-template-columns:1fr}
+  .modal-actions .ghost-btn,.modal-actions .pay-btn,.modal-actions .primary-btn{flex:1 1 140px}
+}
+@media (max-height:640px){
+  .modal-head{margin-bottom:8px}
+  .modal{padding-top:14px}
+}
+
+/* payment dialog: confirm-and-save next to save-and-print */
+.pay-acts{display:grid;grid-template-columns:1.3fr 1fr;gap:8px;margin-top:14px}
+.pay-acts .pay-btn{width:100%;margin-top:0;justify-content:center;padding:0 10px}
+.pay-acts .ghost-btn{height:52px;border-radius:13px;font-size:13.5px;font-weight:600;margin-top:0}
+@media (max-width:560px){
+  .pay-acts{grid-template-columns:1fr}
+}
+
+/* phone: the view title is repeated inside each screen, so the topbar keeps only search + logout */
+@media (max-width:920px){
+  .topbar{height:60px;flex:0 0 60px;padding:0 10px;gap:8px;overflow:hidden}
+  .tb-title{display:none}
+  .tb-search{margin-inline-start:0;flex:1 1 0;min-width:0}
+  .tb-right{flex:none;gap:8px}
+}
+
+.login-remember{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin:10px 2px 2px;cursor:pointer}
+.login-remember input{width:16px;height:16px;accent-color:var(--accent)}
