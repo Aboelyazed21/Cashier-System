@@ -26,10 +26,10 @@ html = html.replace('<script src="app.js"></script>', '<script src="core.js"></s
 fs.writeFileSync(path.join(dist, 'index.html'), html);
 
 // service worker: precache every file, cache name changes with content
-const files = walk(dist).map((f) => '/' + path.relative(dist, f).split(path.sep).join('/')).filter((f) => f !== '/sw.js');
+const files = walk(dist).map((f) => './' + path.relative(dist, f).split(path.sep).join('/')).filter((f) => f !== '/sw.js');
 const h = crypto.createHash('sha1');
 for (const f of files) h.update(f).update(fs.readFileSync(path.join(dist, f)));
 const ver = h.digest('hex').slice(0, 10);
-const sw = fs.readFileSync(path.join(root, 'web', 'sw.template.js'), 'utf8').replace('__VERSION__', ver).replace('__FILES__', JSON.stringify(['/', ...files]));
+const sw = fs.readFileSync(path.join(root, 'web', 'sw.template.js'), 'utf8').replace('__VERSION__', ver).replace('__FILES__', JSON.stringify(['./', ...files]));
 fs.writeFileSync(path.join(dist, 'sw.js'), sw);
 console.log('dist built:', files.length, 'files, version', ver);

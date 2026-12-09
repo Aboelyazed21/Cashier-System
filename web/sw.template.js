@@ -14,6 +14,6 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
   e.respondWith(caches.match(req, { ignoreSearch: true }).then((hit) => hit
-    || fetch(req).catch(() => (req.mode === 'navigate' ? caches.match('/') : new Response('غير متاح بدون اتصال', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })))));
+    || fetch(req).catch(() => (req.mode === 'navigate' ? caches.match('./') : new Response('غير متاح بدون اتصال', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })))));
 });
 self.addEventListener('message', (e) => { if (e.data === 'skipWaiting') self.skipWaiting(); });

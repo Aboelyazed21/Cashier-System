@@ -1,6 +1,6 @@
 /* Service worker, install bar, backup reminder. */
 (() => {
-  if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
   const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   let deferred = null; let bar = null;
   const hide = () => { if (bar) { bar.remove(); bar = null; } };
