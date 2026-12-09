@@ -1,0 +1,1 @@
+{"installCommand":"npm install --ignore-scripts","buildCommand":"npm run build:web","outputDirectory":"dist","headers":[{"source":"/sw.js","headers":[{"key":"Cache-Control","value":"no-cache"}]}]}

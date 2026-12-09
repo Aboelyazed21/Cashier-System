@@ -42,6 +42,7 @@
   let IMAGE_BASE = '';
   const imgUrl = (img) => {
     if (!img) return '';
+    if (String(img).startsWith('data:')) return img;
     if (String(img).startsWith('images/')) return IMAGE_BASE + '/' + String(img).slice(7);
     return img;
   };
@@ -597,7 +598,7 @@
     state.customers = list;
     $('#custPad').innerHTML = `
       <div class="mhead"><div><p>${list.length} عميل — حد ائتماني ورصيد مديونية لكل عميل</p></div>
-        <div class="mhead-acts"><button class="ghost-btn" id="newCust">+ عميل جديد</button></div></div>
+        <div class="mhead-acts"><button class="ghost-btn" id="newCol">سداد عميل</button><button class="ghost-btn" id="newCust">+ عميل جديد</button></div></div>
       <div class="panel">
         <div class="rtable-head" style="grid-template-columns:1.6fr 1fr 1fr 1fr 1fr .8fr"><span>العميل</span><span>التليفون</span><span>الحد الائتماني</span><span>المديونية</span><span>المتاح</span><span>فواتير</span></div>
         ${list.map((c) => `<div class="rtable-row" style="grid-template-columns:1.6fr 1fr 1fr 1fr 1fr .8fr">
@@ -630,6 +631,29 @@
           ${f('اسم المحل', 'sName', s.store_name)}${f('التليفون', 'sPhone', s.store_phone)}${f('العنوان', 'sAddr', s.store_address)}</div></div>
       </div>
       <div class="mhead-acts" style="justify-content:flex-end"><button class="pay-btn" id="saveSettings">حفظ الإعدادات</button></div>`;
+    if (window.webBackup) renderBackupCard();
+  };
+
+  /* ---------- local backup (web build only) ---------- */
+  const renderBackupCard = async () => {
+    const i = await window.webBackup.info();
+    const mb = (n) => (n / 1048576).toFixed(1);
+    const last = i.lastBackup ? ddate(i.lastBackup) + ' ' + dtime(i.lastBackup).slice(-5) : 'لسه ما اتعملتش';
+    const card = document.createElement('div');
+    card.className = 'set-card backup-card';
+    card.innerHTML = `<div class="panel-head"><h3>النسخ الاحتياطي والبيانات</h3></div><div class="panel-body">
+      <p class="pane-hint" style="margin-top:0">كل بيانات المحل محفوظة على الجهاز ده وفي المتصفح ده بس. لو مسحت بيانات الموقع من المتصفح هتضيع. خد نسخة احتياطية بانتظام واحتفظ بيها بره الجهاز.</p>
+      <p class="pane-hint">آخر نسخة احتياطية: <b>${last}</b><br>التخزين الدائم: <b>${i.persisted ? 'مفعّل' : 'مش مفعّل (المتصفح ممكن يمسح البيانات لو المساحة قلت)'}</b>${i.usage != null ? `<br>المساحة المستخدمة: <b>${mb(i.usage)} ميجا</b>` : ''}</p>
+      <div class="modal-actions" style="justify-content:flex-start"><button class="pay-btn" id="bkExport">تنزيل نسخة احتياطية</button>
+      <label class="ghost-btn" style="cursor:pointer">استرجاع من نسخة<input type="file" id="bkImport" accept=".sqlite,.db,application/x-sqlite3" hidden></label></div></div>`;
+    $('#setPad .set-grid').appendChild(card);
+    $('#bkExport').onclick = async () => { const r = await window.webBackup.export(); toast(r.ok ? 'النسخة اتنزلت' : 'مشكلة', !r.ok); renderBackupCard.again && renderBackupCard.again(); };
+    $('#bkImport').onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      if (!confirm('الاسترجاع هيستبدل كل بيانات الجهاز ده بالنسخة اللي اخترتها. نكمل؟')) { e.target.value = ''; return; }
+      const r = await window.webBackup.import(f);
+      if (r.ok) { toast('اتسترجعت النسخة، بيتعاد التحميل'); setTimeout(() => location.reload(), 900); } else toast(r.error, true);
+    };
   };
 
   const saveSettings = async () => {
@@ -1039,7 +1063,7 @@
         <div class="rtable-head" style="grid-template-columns:repeat(${rep.columns.length},1fr)">${rep.columns.map((c) => `<span>${esc(c.t)}</span>`).join('')}</div>
         ${rep.rows.map((row) => `<div class="rtable-row" style="grid-template-columns:repeat(${rep.columns.length},1fr)">${rep.columns.map((c) => {
           const v = row[c.k];
-          const txt = c.money ? fmt(v) : c.qty ? qty(v) : (v === null || v === undefined || v === '' ? '—' : String(v));
+          const txt = c.money ? fmt(v) : c.qty ? qty(v) : (v === null || v === undefined || v === '' ? '—' : /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(String(v)) ? dtime(v) : String(v));
           return `<span class="${c.money || c.qty ? 'n' : ''}">${esc(txt)}</span>`;
         }).join('')}</div>`).join('') || '<div class="empty-note">مفيش بيانات في الفترة دي</div>'}
       </div>` : '<div class="empty-note">التقرير مش موجود</div>';
@@ -1145,6 +1169,17 @@
     if (lf) lf.addEventListener('submit', (e) => { e.preventDefault(); doLogin($('#loginEmail').value.trim(), $('#loginPass').value); });
 
     $('#search').addEventListener('input', (e) => { state.query = e.target.value; renderGrid(); });
+    /* barcode scanners type the code and press Enter: an exact barcode / SKU match goes straight into the invoice */
+    $('#search').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const code = e.target.value.trim();
+      if (!code) return;
+      const p = state.products.find((x) => x.is_active && (x.barcode === code || x.custom_barcode === code || x.sku.toLowerCase() === code.toLowerCase()));
+      if (!p) { toast('مفيش منتج بالباركود ده', true); return; }
+      e.preventDefault();
+      addToCart(p);
+      e.target.value = ''; state.query = ''; renderGrid();
+    });
     $('#catbar').addEventListener('click', (e) => { const b = e.target.closest('.cat'); if (!b) return; state.cat = b.dataset.cat; renderCats(); renderGrid(); });
     $('#pgrid').addEventListener('click', (e) => {
       const c = e.target.closest('.pcard');
@@ -1210,6 +1245,7 @@
     document.addEventListener('click', async (e) => {
       const t = e.target;
       if (t.id === 'newProduct') { productForm(null); return; }
+      if (t.id === 'newCol' || t.id === 'colBtn') { collectModal(); return; }
       if (t.id === 'newCust') { openModal(`<div class="modal-head"><div><h3>عميل جديد</h3></div><button class="icon-btn" data-close>×</button></div>
         <label class="fld"><span>الاسم</span><input class="input" id="cName"></label>
         <label class="fld"><span>التليفون</span><input class="input" id="cPhone"></label>

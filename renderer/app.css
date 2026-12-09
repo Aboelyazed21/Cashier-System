@@ -953,3 +953,31 @@ input[inputmode="decimal"],input[inputmode="numeric"],input[type="number"]{direc
 .login-card .fld span{font-size:12px;color:var(--muted)}
 
 .rail-btn[hidden],.nav-btn[hidden],.mini-btn[hidden]{display:none}
+
+/* ===== phase 3: shifts, cashbox, expenses, reports ===== */
+.kpi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;display:flex;flex-direction:column;gap:4px;box-shadow:var(--shadow-1)}
+.kpi span{font-size:11.5px;color:var(--muted);font-weight:500}
+.kpi b{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.2px}
+.kpi small{font-size:11px;color:var(--muted-2)}
+.rep-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 10px}
+.rep-tab{font:inherit;font-size:12.5px;padding:7px 14px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink-2);cursor:pointer}
+.rep-tab:hover{border-color:#CFE2DA;background:var(--accent-soft)}
+.rep-tab.is-active{background:var(--accent);border-color:var(--accent);color:#fff}
+.rep-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px}
+.rep-bar .fld{min-width:150px}
+.rep-bar .fld.grow,.rep-bar .fld[style*="flex:1"]{min-width:200px}
+.rep-totals{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.rep-total{background:var(--accent-soft);color:var(--accent-2);border-radius:10px;padding:6px 12px;font-size:12.5px;font-variant-numeric:tabular-nums}
+.rep-total b{font-weight:600;margin-inline-end:4px;color:var(--ink-2)}
+.receipt-lite{background:var(--surface);border:1px dashed var(--line);border-radius:var(--r-md);padding:14px 16px;font-size:13px;line-height:1.8}
+.mhead{margin-bottom:12px}
+.mhead-acts{flex-wrap:wrap;align-items:center}
+@media print{.install-bar,.backup-banner{display:none!important}}
+.rl-row{display:flex;justify-content:space-between;gap:12px;padding:3px 0;border-bottom:1px dotted var(--line-2)}
+.rl-row:last-child{border-bottom:0}
+#colBtn{white-space:nowrap}
+.rep-bar .pay-btn,.rep-bar .ghost-btn,.mhead-acts .pay-btn,.mhead-acts .ghost-btn{width:auto;flex:0 0 auto}
+.rep-bar .fld{flex:0 0 auto}
+.rep-bar .fld[style*="flex:1"]{flex:1 1 200px}
+.rtable-row span{unicode-bidi:plaintext}

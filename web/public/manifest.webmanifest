@@ -1,0 +1,17 @@
+{
+  "name": "من الإبرة للصاروخ — نظام نقاط البيع والمخازن",
+  "short_name": "من الإبرة للصاروخ",
+  "description": "نظام كاشير ومخازن لمحل العدد والأدوات، بيشتغل على الجهاز من غير إنترنت",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F6F1E7",
+  "theme_color": "#0E6B57",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

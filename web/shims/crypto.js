@@ -1,0 +1,1 @@
+module.exports = { randomBytes: (n) => { const b = new Uint8Array(n); globalThis.crypto.getRandomValues(b); return { toString: (e) => Array.from(b).map((x) => x.toString(16).padStart(2, '0')).join('') }; } };
