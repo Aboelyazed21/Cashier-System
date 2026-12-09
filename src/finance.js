@@ -221,7 +221,7 @@ function createExpense(db, e, user) {
   if (amount <= 0) return { ok: false, error: 'المبلغ لازم يكون أكبر من صفر' };
   const cat = e.category_id ? db.prepare('SELECT * FROM expense_categories WHERE id=?').get(e.category_id) : null;
   if (!cat) return { ok: false, error: 'اختار تصنيف المصروف' };
-  const method = ['cash', 'card', 'wallet'].includes(e.method) ? e.method : 'cash';
+  const method = ['cash', 'wallet'].includes(e.method) ? e.method : 'cash';
   const spent_at = (e.spent_at || '').trim() || day(now());
   const ts = now();
   const tx = db.transaction(() => {
@@ -242,7 +242,7 @@ function updateExpense(db, e, user) {
   if (amount <= 0) return { ok: false, error: 'المبلغ لازم يكون أكبر من صفر' };
   const cat = e.category_id ? db.prepare('SELECT * FROM expense_categories WHERE id=?').get(e.category_id) : null;
   if (!cat) return { ok: false, error: 'اختار تصنيف المصروف' };
-  const method = ['cash', 'card', 'wallet'].includes(e.method) ? e.method : old.method;
+  const method = ['cash', 'wallet'].includes(e.method) ? e.method : old.method;
   db.prepare('UPDATE expenses SET category_id=?, amount_cents=?, method=?, note=?, spent_at=?, edited_by=? WHERE id=?')
     .run(cat.id, amount, method, e.note === undefined ? old.note : e.note, (e.spent_at || old.spent_at), user.id, old.id);
   audit(db, user, 'expense.update', 'expenses', old.id, JSON.stringify({
@@ -277,7 +277,7 @@ function createCustomerPayment(db, p, user) {
   if (amount > cust.balance_cents) {
     return { ok: false, error: 'المبلغ أكبر من المديونية — المستحق على العميل ' + (cust.balance_cents / 100).toFixed(2) + ' ج.م' };
   }
-  const method = ['cash', 'card', 'wallet'].includes(p.method) ? p.method : 'cash';
+  const method = ['cash', 'wallet'].includes(p.method) ? p.method : 'cash';
   const ts = now();
   const number = nextPaymentNumber(db);
   const tx = db.transaction(() => {
@@ -325,7 +325,7 @@ function R(db, f, key) {
       return { key, title: 'تقرير المبيعات',
         columns: [{ k: 'number', t: 'الفاتورة' }, { k: 'created_at', t: 'التاريخ' }, { k: 'customer', t: 'العميل' },
           { k: 'total_cents', t: 'الإجمالي', money: true }, { k: 'discount_cents', t: 'الخصم', money: true },
-          { k: 'paid_cash_cents', t: 'نقدي', money: true }, { k: 'paid_card_cents', t: 'كارت', money: true },
+          { k: 'paid_cash_cents', t: 'نقدي', money: true },
           { k: 'credit_cents', t: 'آجل', money: true }, { k: 'status', t: 'الحالة' }, { k: 'user_name', t: 'الكاشير' }],
         rows,
         totals: { count: live.length, total_cents: live.reduce((s, r) => s + r.total_cents, 0),

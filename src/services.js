@@ -56,8 +56,6 @@ function saveProduct(db, data, user) {
     unit_id: data.unit_id || null,
     purchase_price_cents: Math.round(data.purchase_price_cents || 0),
     retail_price_cents: Math.round(data.retail_price_cents || 0),
-    half_wholesale_cents: Math.round(data.half_wholesale_cents || 0),
-    wholesale_cents: Math.round(data.wholesale_cents || 0),
     min_stock_milli: Math.round(data.min_stock_milli || 0),
     storage_location: data.storage_location || null,
     image: data.image || null,
@@ -77,15 +75,14 @@ function saveProduct(db, data, user) {
     db.prepare(`UPDATE products SET sku=@sku, barcode=@barcode, custom_barcode=@custom_barcode, name=@name, description=@description,
       category_id=@category_id, subcategory_id=@subcategory_id, brand=@brand, unit_id=@unit_id,
       purchase_price_cents=@purchase_price_cents, retail_price_cents=@retail_price_cents,
-      half_wholesale_cents=@half_wholesale_cents, wholesale_cents=@wholesale_cents,
       min_stock_milli=@min_stock_milli, storage_location=@storage_location, image=@image, is_active=@is_active, updated_at=@u
       WHERE id=@id`).run({ ...clean, u: now(), id });
-    audit(db, user, 'product.update', 'product', id, { name: clean.name, prices: [clean.retail_price_cents, clean.half_wholesale_cents, clean.wholesale_cents] });
+    audit(db, user, 'product.update', 'product', id, { name: clean.name, prices: [clean.purchase_price_cents, clean.retail_price_cents] });
   } else {
     const info = db.prepare(`INSERT INTO products (sku, barcode, custom_barcode, name, description, category_id, subcategory_id, brand, unit_id,
-      purchase_price_cents, retail_price_cents, half_wholesale_cents, wholesale_cents, cost_cents, min_stock_milli, storage_location, image, is_active, created_at, updated_at)
+      purchase_price_cents, retail_price_cents, cost_cents, min_stock_milli, storage_location, image, is_active, created_at, updated_at)
       VALUES (@sku,@barcode,@custom_barcode,@name,@description,@category_id,@subcategory_id,@brand,@unit_id,
-      @purchase_price_cents,@retail_price_cents,@half_wholesale_cents,@wholesale_cents,@purchase_price_cents,@min_stock_milli,@storage_location,@image,@is_active,@n,@n)`)
+      @purchase_price_cents,@retail_price_cents,@purchase_price_cents,@min_stock_milli,@storage_location,@image,@is_active,@n,@n)`)
       .run({ ...clean, n: now() });
     db.prepare('INSERT OR IGNORE INTO stock (product_id, warehouse_id, qty_milli) VALUES (?,1,0)').run(info.lastInsertRowid);
     audit(db, user, 'product.create', 'product', info.lastInsertRowid, { name: clean.name, sku: clean.sku });
@@ -201,9 +198,7 @@ function nextInvoiceNumber(db) {
   return prefix + String(n).padStart(5, '0');
 }
 
-function priceFor(product, level) {
-  if (level === 'half') return product.half_wholesale_cents || product.retail_price_cents;
-  if (level === 'whole') return product.wholesale_cents || product.retail_price_cents;
+function priceFor(product) {
   return product.retail_price_cents;
 }
 
@@ -222,7 +217,7 @@ function commitInvoice(db, payload, user) {
   const items = (payload.items || []).filter((i) => i && i.product_id && i.qty_milli > 0);
   if (!items.length) return { ok: false, error: 'الفاتورة فاضية' };
 
-  const level = ['retail', 'half', 'whole'].includes(payload.price_level) ? payload.price_level : 'retail';
+  const level = 'retail';
   const products = items.map((i) => ({ ...i, p: getProduct(db, i.product_id) }));
   if (products.some((i) => !i.p)) return { ok: false, error: 'فيه منتج مش موجود' };
 
@@ -241,6 +236,8 @@ function commitInvoice(db, payload, user) {
   }
 
   const method = payload.payment && payload.payment.method ? payload.payment.method : 'cash';
+  /* Only cash and deferred are sold now; old invoices keep whatever method they were saved with. */
+  if (method !== 'cash' && method !== 'credit') return { ok: false, error: 'طريقة الدفع غير متاحة — كاش أو آجل بس' };
   let cash = 0, card = 0, credit = 0;
   if (method === 'cash') cash = total;
   else if (method === 'card') card = total;
@@ -425,6 +422,40 @@ function login(db, { email, password }) {
   return { ok: true, user: safe };
 }
 
+/* Remember-me on one device: a random token stored in the browser, checked against this table.
+   The password itself is never stored anywhere. */
+function makeToken() {
+  try {
+    if (typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.randomUUID) {
+      return globalThis.crypto.randomUUID().replace(/-/g, '') + globalThis.crypto.randomUUID().replace(/-/g, '');
+    }
+  } catch (e) { /* fall through */ }
+  return Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + Date.now().toString(36);
+}
+
+function createSession(db, userId, days) {
+  const token = makeToken();
+  const expires = new Date(Date.now() + (days || 30) * 86400000).toISOString();
+  db.prepare('INSERT INTO web_sessions (token, user_id, created_at, expires_at) VALUES (?,?,?,?)')
+    .run(token, userId, now(), expires);
+  return token;
+}
+
+function resumeSession(db, token) {
+  if (!token) return { ok: false };
+  const row = db.prepare(`SELECT u.*, s.token AS session_token, s.expires_at AS session_expires
+    FROM web_sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND u.is_active = 1`).get(String(token));
+  if (!row) return { ok: false };
+  if (row.session_expires < now()) { db.prepare('DELETE FROM web_sessions WHERE token = ?').run(String(token)); return { ok: false }; }
+  const { password_hash, session_token, session_expires, ...safe } = row;
+  return { ok: true, user: safe };
+}
+
+function dropSession(db, token) {
+  if (token) db.prepare('DELETE FROM web_sessions WHERE token = ?').run(String(token));
+  return { ok: true };
+}
+
 function verifyManager(db, password) {
   const u = verifyApprover(db, password);
   return u ? { ok: true, user: { id: u.id, name: u.name, role: u.role } } : { ok: false, error: 'كلمة سر مدير المحل غلط' };
@@ -434,7 +465,7 @@ module.exports = {
   settingsAll, getSetting, audit, listProducts, getProduct, saveProduct, setProductActive, productMovements, adjustStock,
   applyIncomingCost, listCategories, saveCategory, deleteCategory, listUnits, listCustomers, saveCustomer, listSuppliers,
   commitInvoice, getInvoice, listInvoices, cancelInvoice, listHeld, holdInvoice, dropHeld, dashboard, updateSettings,
-  login, verifyManager, priceFor,
+  login, verifyManager, createSession, resumeSession, dropSession, priceFor,
 };
 
 /* ================= phase 2 ================= */
@@ -686,11 +717,10 @@ const HDR = {
   name: ['name', 'الاسم', 'اسم المنتج', 'المنتج'], category: ['category', 'التصنيف'], subcategory: ['subcategory', 'التصنيف الفرعي'],
   unit: ['unit', 'الوحدة', 'وحدة القياس'], brand: ['brand', 'العلامة التجارية', 'الماركة'],
   purchase: ['purchase price', 'purchase', 'سعر الشراء'], retail: ['retail price', 'retail', 'سعر القطاعي', 'القطاعي'],
-  half: ['half wholesale price', 'half wholesale', 'سعر نصف الجملة', 'نصف الجملة'], whole: ['wholesale price', 'wholesale', 'سعر الجملة', 'الجملة'],
   min: ['minimum stock', 'min stock', 'الحد الأدنى'], location: ['storage location', 'location', 'مكان التخزين'],
   qty: ['opening quantity', 'opening qty', 'qty', 'الكمية الافتتاحية', 'الرصيد الافتتاحي', 'الكمية'], cost: ['unit cost', 'cost', 'تكلفة الوحدة'],
 };
-const IMPORT_COLUMNS = ['SKU', 'الباركود', 'الاسم', 'التصنيف', 'التصنيف الفرعي', 'الوحدة', 'العلامة التجارية', 'سعر الشراء', 'سعر القطاعي', 'سعر نصف الجملة', 'سعر الجملة', 'الحد الأدنى', 'مكان التخزين', 'الكمية الافتتاحية', 'تكلفة الوحدة'];
+const IMPORT_COLUMNS = ['SKU', 'الباركود', 'الاسم', 'التصنيف', 'التصنيف الفرعي', 'الوحدة', 'العلامة التجارية', 'سعر الشراء', 'سعر القطاعي', 'الحد الأدنى', 'مكان التخزين', 'الكمية الافتتاحية', 'تكلفة الوحدة'];
 const norm = (h) => String(h || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const num = (v) => {
   if (v === null || v === undefined || String(v).trim() === '') return { v: 0, empty: true };
@@ -724,7 +754,7 @@ function importProducts(db, { rows, mode, dry }, user) {
     const unitName = String(r.unit || '').trim();
     if (!units[unitName]) return E(i, `وحدة القياس "${unitName}" مش معروفة (المتاح: ${Object.keys(units).join('، ')})`);
     const P = {};
-    for (const [f, label] of [['purchase', 'سعر الشراء'], ['retail', 'سعر القطاعي'], ['half', 'سعر نصف الجملة'], ['whole', 'سعر الجملة'], ['min', 'الحد الأدنى'], ['qty', 'الكمية الافتتاحية'], ['cost', 'تكلفة الوحدة']]) {
+    for (const [f, label] of [['purchase', 'سعر الشراء'], ['retail', 'سعر القطاعي'], ['min', 'الحد الأدنى'], ['qty', 'الكمية الافتتاحية'], ['cost', 'تكلفة الوحدة']]) {
       P[f] = num(r[f]);
       if (P[f].bad) return E(i, `${label} لازم يكون رقم موجب`);
     }
@@ -747,9 +777,9 @@ function importProducts(db, { rows, mode, dry }, user) {
     }
     if (existing && mode !== 'update') { plan.push({ skip: true, sku }); return; }
     plan.push({ existingId: existing ? existing.id : null, sku, name, barcode: bc, cn, sn, catId, subId, unitId: units[unitName], brand: r.brand || null,
-      purchase: Math.round(P.purchase.v * 100), retail: Math.round(P.retail.v * 100), half: Math.round(P.half.v * 100), whole: Math.round(P.whole.v * 100),
+      purchase: Math.round(P.purchase.v * 100), retail: Math.round(P.retail.v * 100),
       min: Math.round(P.min.v * 1000), loc: r.location || null, qty: Math.round(P.qty.v * 1000), cost: P.cost.empty ? null : Math.round(P.cost.v * 100),
-      emp: { purchase: !!P.purchase.empty, retail: !!P.retail.empty, half: !!P.half.empty, whole: !!P.whole.empty, min: !!P.min.empty } });
+      emp: { purchase: !!P.purchase.empty, retail: !!P.retail.empty, min: !!P.min.empty } });
   });
   if (errors.length) return { ok: false, error: `فيه ${errors.length} صف فيه مشكلة، ومفيش حاجة اتستوردت`, errors: errors.slice(0, 100), error_count: errors.length };
   const summary = { create: plan.filter((p) => !p.skip && !p.existingId).length, update: plan.filter((p) => p.existingId).length, skip: plan.filter((p) => p.skip).length,
@@ -776,7 +806,6 @@ function importProducts(db, { rows, mode, dry }, user) {
         category_id: keep(!p.cn && !catId, catId, base.category_id), subcategory_id: keep(!p.sn && !subId, subId, base.subcategory_id),
         brand: keep(!p.brand, p.brand, base.brand), unit_id: p.unitId,
         purchase_price_cents: keep(p.emp.purchase, p.purchase, base.purchase_price_cents), retail_price_cents: keep(p.emp.retail, p.retail, base.retail_price_cents),
-        half_wholesale_cents: keep(p.emp.half, p.half, base.half_wholesale_cents), wholesale_cents: keep(p.emp.whole, p.whole, base.wholesale_cents),
         min_stock_milli: keep(p.emp.min, p.min, base.min_stock_milli), storage_location: keep(!p.loc, p.loc, base.storage_location), is_active: true }, user);
       if (!res.ok) { failure = { ok: false, error: `${p.sku}: ${res.error}` }; throw new Error('rollback'); }
       const id = p.existingId || res.id;

@@ -47,7 +47,7 @@
     return img;
   };
   const PLACEHOLDER = '<svg viewBox="0 0 24 24" fill="none"><path d="M12 3.2 20.4 7.6v8.8L12 20.8 3.6 16.4V7.6L12 3.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M3.6 7.6 12 12l8.4-4.4M12 12v8.8" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" opacity=".6"/></svg>';
-  const LEVEL_LABEL = { retail: 'قطاعي', half: 'نصف جملة', whole: 'جملة' };
+  const LEVEL_LABEL = { retail: 'قطاعي', half: 'نصف جملة (قديم)', whole: 'جملة (قديم)' }; // old invoices only
   const ACTION_LABEL = { 'invoice.create':'فاتورة بيع', 'invoice.cancel':'إلغاء فاتورة', 'product.create':'إضافة منتج', 'product.update':'تعديل منتج', 'product.deactivate':'تعطيل منتج', 'product.activate':'تفعيل منتج', 'discount.override':'موافقة خصم', 'credit.override':'موافقة تجاوز حد ائتماني', 'settings.update':'تعديل إعدادات', 'category.create':'إضافة تصنيف', 'category.update':'تعديل تصنيف', 'category.delete':'حذف تصنيف', 'stock.adjust':'تسوية مخزون', 'customer.create':'إضافة عميل', 'customer.update':'تعديل عميل' };
   const METHOD_LABEL = { cash: 'كاش', card: 'كارت', credit: 'آجل', mixed: 'مختلط' };
   const ROLE_LABEL = { admin: 'مدير المحل', cashier: 'كاشير' };
@@ -56,9 +56,12 @@
     cashier: ['admin', 'cashier'], invoices: ['admin', 'cashier'], products: ['admin', 'cashier'],
     shifts: ['admin', 'cashier'], cashbox: ['admin'], expenses: ['admin'], reports: ['admin'], audit: ['admin'] };
   const canSee = (view) => (NAV_ROLES[view] || ['admin']).includes(state.user && state.user.role);
-  const priceOf = (p, lvl) => (lvl === 'half' ? p.half_wholesale_cents : lvl === 'whole' ? p.wholesale_cents : p.retail_price_cents);
+  const priceOf = (p) => p.retail_price_cents;
 
   /* ---------- login ---------- */
+  const TOKEN_KEY = 'minibra.session';
+  const storedToken = () => { try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; } };
+
   const showLogin = async () => {
     $('#loginScreen').hidden = false;
     $('#loginErr').textContent = '';
@@ -70,9 +73,12 @@
   const doLogin = async (email, password) => {
     const btn = $('#loginBtn');
     if (btn) { btn.disabled = true; btn.textContent = 'جاري الدخول…'; }
-    const r = await api('auth.login', { email, password });
+    const remember = $('#loginRemember') ? $('#loginRemember').checked : true;
+    const r = await api('auth.login', { email, password, remember });
     if (btn) { btn.disabled = false; btn.textContent = 'دخول'; }
     if (!r.ok) { $('#loginErr').textContent = r.error || 'الإيميل أو كلمة السر غلط'; $('#loginPass').value = ''; return; }
+    /* the device keeps a random token, never the password */
+    try { if (r.token) localStorage.setItem(TOKEN_KEY, r.token); else localStorage.removeItem(TOKEN_KEY); } catch (e) {}
     state.user = r.user;
     $('#loginScreen').hidden = true;
     applyRole();
@@ -191,7 +197,7 @@
       list.innerHTML = state.cart.map((l) => `<div class="crow" data-id="${l.product_id}">
         <div>
           <div class="crow-name">${esc(l.name)}</div>
-          <div class="crow-sub">${qty(l.qty_milli)} ${esc(l.unit_name)} × ${money(l.price_cents)} · ${LEVEL_LABEL[l.price_level]}</div>
+          <div class="crow-sub">${qty(l.qty_milli)} ${esc(l.unit_name)} × ${money(l.price_cents)}</div>
         </div>
         <div class="stepper">
           <button data-act="minus">−</button>
@@ -238,13 +244,12 @@
     renderCart();
   };
 
-  const applyLevel = (lvl) => {
-    state.priceLevel = lvl;
+  const applyLevel = () => {
+    state.priceLevel = 'retail';
     state.cart.forEach((l) => {
       const p = state.products.find((x) => x.id === l.product_id);
-      if (p) { l.price_level = lvl; l.price_cents = priceOf(p, lvl); }
+      if (p) { l.price_level = 'retail'; l.price_cents = priceOf(p); }
     });
-    $$('#priceLevel button').forEach((b) => b.classList.toggle('is-active', b.dataset.lvl === lvl));
     renderGrid();
     renderCart();
   };
@@ -254,6 +259,15 @@
     const layer = $('#modalLayer');
     layer.innerHTML = `<div class="modal ${cls || ''}" role="dialog" aria-modal="true">${html}</div>`;
     layer.hidden = false;
+    /* Fixed header and action buttons, scrolling middle: the form never runs past the window. */
+    const m = layer.firstElementChild;
+    const head = m.querySelector(':scope > .modal-head');
+    const acts = Array.from(m.querySelectorAll(':scope > .modal-actions')).pop();
+    const body = document.createElement('div');
+    body.className = 'modal-body';
+    Array.from(m.children).forEach((c) => { if (c !== head && c !== acts) body.appendChild(c); });
+    if (head) head.after(body); else m.prepend(body);
+    if (acts) m.appendChild(acts);
   };
   const closeModal = () => { const l = $('#modalLayer'); l.hidden = true; l.innerHTML = ''; };
 
@@ -270,49 +284,39 @@
     const cust = state.customers.find((c) => c.id === Number(p.customer_id));
     const avail = cust ? cust.credit_limit_cents - cust.balance_cents : 0;
     const cashNum = Math.round(Number(p.cash || 0) * 100);
-    const cardNum = Math.round(Number(p.card || 0) * 100);
     const change = p.method === 'cash' ? cashNum - t.total : 0;
-    const mixedCredit = t.total - cashNum - cardNum;
 
     let pane = '';
     if (p.method === 'cash') {
       pane = `<label class="fld"><span>المبلغ المستلم</span><input class="input" id="payCash" inputmode="decimal" value="${esc(p.cash)}" placeholder="${money(t.total)}"></label>
         <div class="sum-row"><span>${change < 0 ? 'ناقص' : 'الباقي'}</span><b>${money(Math.abs(change))} ج.م</b></div>`;
-    } else if (p.method === 'card') {
-      pane = `<p class="pane-hint">الدفع بالكارت بالكامل: ${money(t.total)} ج.م</p>`;
-    } else if (p.method === 'credit') {
+    } else {
       pane = `<label class="fld"><span>العميل</span><select class="input" id="payCustomer">
           <option value="">— اختار عميل —</option>
           ${state.customers.map((c) => `<option value="${c.id}"${String(p.customer_id) === String(c.id) ? ' selected' : ''}>${esc(c.name)} — متاح ${money(c.credit_limit_cents - c.balance_cents)}</option>`).join('')}
         </select></label>
         ${cust ? `<div class="sum-row"><span>المتاح للآجل</span><b>${money(avail)} ج.م</b></div>` : ''}
         <label class="fld"><span>كلمة سر مدير المحل (لو تجاوز الحد)</span><input class="input" id="payPin" type="password" dir="ltr" autocomplete="off" value="${esc(p.pass)}" placeholder="اختياري"></label>`;
-    } else {
-      pane = `<label class="fld"><span>نقدي</span><input class="input" id="payCash" inputmode="decimal" value="${esc(p.cash)}"></label>
-        <label class="fld"><span>كارت</span><input class="input" id="payCard" inputmode="decimal" value="${esc(p.card)}"></label>
-        <label class="fld"><span>العميل (للباقي آجل)</span><select class="input" id="payCustomer">
-          <option value="">— اختار عميل —</option>
-          ${state.customers.map((c) => `<option value="${c.id}"${String(p.customer_id) === String(c.id) ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}
-        </select></label>
-        <div class="sum-row"><span>الباقي آجل</span><b>${money(Math.max(0, mixedCredit))} ج.م</b></div>
-        <label class="fld"><span>كلمة سر مدير المحل (لو تجاوز الحد)</span><input class="input" id="payPin" type="password" dir="ltr" autocomplete="off" value="${esc(p.pass)}"></label>`;
     }
 
     openModal(`
-      <div class="modal-head"><div><h3>الدفع</h3><p>${state.cart.length} صنف · ${LEVEL_LABEL[state.priceLevel]}</p></div><button class="icon-btn" data-close>×</button></div>
+      <div class="modal-head"><div><h3>الدفع</h3><p>${state.cart.length} صنف</p></div><button class="icon-btn" data-close>×</button></div>
       <div class="pay-amount-big"><span>الإجمالي المطلوب</span><b>${money(t.total)}<small>ج.م</small></b></div>
       <div class="methods">
-        ${['cash', 'card', 'credit', 'mixed'].map((m) => `<button class="method${p.method === m ? ' is-active' : ''}" data-method="${m}">${METHOD_LABEL[m]}</button>`).join('')}
+        ${['cash', 'credit'].map((m) => `<button class="method${p.method === m ? ' is-active' : ''}" data-method="${m}">${METHOD_LABEL[m]}</button>`).join('')}
       </div>
       <div class="pay-pane">
         <label class="fld"><span>خصم على الفاتورة (ج.م) — الحد المسموح ${money(limitNow())}</span><input class="input" id="payDisc" inputmode="decimal" value="${state.discount ? (state.discount / 100).toFixed(2) : ''}"></label>
         ${pane}
         <div class="pay-err" id="payErr"></div>
-        <button class="pay-btn wide" id="confirmPay">تأكيد وطباعة الفاتورة</button>
+        <div class="pay-acts">
+          <button class="pay-btn" id="confirmPay">تأكيد وحفظ</button>
+          <button class="ghost-btn" id="confirmPayPrint">حفظ وطباعة</button>
+        </div>
       </div>`);
   };
 
-  const doPay = async () => {
+  const doPay = async (printAfter) => {
     const t = cartTotals();
     const p = state.pay;
     const payload = {
@@ -323,20 +327,20 @@
       payment: { method: p.method },
       customer_id: p.customer_id ? Number(p.customer_id) : null,
     };
-    if (p.method === 'mixed') { payload.payment.cash_cents = Math.round(Number(p.cash || 0) * 100); payload.payment.card_cents = Math.round(Number(p.card || 0) * 100); }
     if (p.method === 'credit' || p.method === 'mixed') {
       if (p.pass) payload.credit_approver_password = p.pass;
       payload.approver_password = p.pass || undefined;
     }
     if (t.disc > limitNow() && p.pass) payload.approver_password = p.pass;
 
-    const btn = $('#confirmPay');
+    const btn = printAfter ? $('#confirmPayPrint') : $('#confirmPay');
+    const label = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = 'جاري الحفظ…'; }
     const r = await api('invoices.create', payload);
     if (!r.ok) {
       const err = $('#payErr');
       if (err) err.textContent = r.error || 'مشكلة في الحفظ';
-      if (btn) { btn.disabled = false; btn.textContent = 'تأكيد وطباعة الفاتورة'; }
+      if (btn) { btn.disabled = false; btn.textContent = label; }
       return;
     }
     closeModal();
@@ -347,15 +351,7 @@
     await reloadData();
     renderCart();
     toast('الفاتورة ' + r.invoice.number + ' اتسجلت');
-    showReceipt(r.invoice);
-  };
-
-  const refreshMixed = () => {
-    if (state.pay.method !== 'mixed') return;
-    const t = cartTotals();
-    const rest = t.total - Math.round(Number(state.pay.cash || 0) * 100) - Math.round(Number(state.pay.card || 0) * 100);
-    const row = document.querySelector('.pay-pane .sum-row');
-    if (row) row.innerHTML = '<span>الباقي آجل</span><b>' + money(Math.max(0, rest)) + ' ج.م</b>';
+    if (printAfter) showReceipt(r.invoice);
   };
 
   /* ---------- receipt ---------- */
@@ -462,12 +458,12 @@
           <option value="inactive"${prodFilters.status === 'inactive' ? ' selected' : ''}>غير نشط</option></select>
       </div>
       <div class="panel">
-        <div class="rtable-head" style="grid-template-columns:38px 1.9fr .9fr .7fr .8fr .8fr .8fr .7fr 1.1fr"><span></span><span>المنتج</span><span>SKU</span><span>الوحدة</span><span>قطاعي</span><span>نصف جملة</span><span>جملة</span><span>المخزون</span><span>إجراء</span></div>
-        ${list.map((p) => `<div class="rtable-row" style="grid-template-columns:38px 1.9fr .9fr .7fr .8fr .8fr .8fr .7fr 1.1fr">
+        <div class="rtable-head" style="grid-template-columns:38px 1.9fr .9fr .7fr .8fr .8fr .7fr 1.1fr"><span></span><span>المنتج</span><span>SKU</span><span>الوحدة</span><span>سعر الشراء</span><span>قطاعي</span><span>المخزون</span><span>إجراء</span></div>
+        ${list.map((p) => `<div class="rtable-row" style="grid-template-columns:38px 1.9fr .9fr .7fr .8fr .8fr .7fr 1.1fr">
           <span class="thumb">${p.image ? `<img src="${esc(imgUrl(p.image))}" alt="">` : `<span class="thumb-ph">${PLACEHOLDER}</span>`}</span>
           <span class="strong">${esc(p.name)}${p.is_active ? '' : ' <span class="pill pill-off">موقوف</span>'}</span>
           <span class="n">${esc(p.sku)}</span><span>${esc(p.unit_name)}</span>
-          <span class="n">${money(p.retail_price_cents)}</span><span class="n">${money(p.half_wholesale_cents)}</span><span class="n">${money(p.wholesale_cents)}</span>
+          <span class="n">${money(p.purchase_price_cents)}</span><span class="n">${money(p.retail_price_cents)}</span>
           <span class="n${p.stock_milli <= 0 ? ' is-bad' : p.stock_milli <= p.min_stock_milli ? ' is-warn' : ''}">${qty(p.stock_milli)}</span>
           <span>${state.user && state.user.role === 'admin' ? `<button class="mini-btn" data-edit="${p.id}">تعديل</button> <button class="mini-btn" data-moves="${p.id}">الحركة</button>` : '—'}</span>
         </div>`).join('') || '<div class="empty-note">مفيش منتجات مطابقة</div>'}
@@ -505,8 +501,6 @@
           ${state.units.map((u) => `<option value="${u.id}"${Number(v.unit_id) === u.id ? ' selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label>
         <label class="fld"><span>سعر الشراء</span><input class="input" id="pBuy" inputmode="decimal" value="${v.purchase_price_cents ? (v.purchase_price_cents / 100).toFixed(2) : ''}"></label>
         <label class="fld"><span>سعر القطاعي</span><input class="input" id="pRetail" inputmode="decimal" value="${v.retail_price_cents ? (v.retail_price_cents / 100).toFixed(2) : ''}"></label>
-        <label class="fld"><span>نصف الجملة</span><input class="input" id="pHalf" inputmode="decimal" value="${v.half_wholesale_cents ? (v.half_wholesale_cents / 100).toFixed(2) : ''}"></label>
-        <label class="fld"><span>الجملة</span><input class="input" id="pWhole" inputmode="decimal" value="${v.wholesale_cents ? (v.wholesale_cents / 100).toFixed(2) : ''}"></label>
         <label class="fld"><span>الحد الأدنى للمخزون</span><input class="input" id="pMin" inputmode="decimal" value="${v.min_stock_milli ? qty(v.min_stock_milli) : '0'}"></label>
         <label class="fld"><span>مكان التخزين</span><input class="input" id="pLoc" value="${esc(v.storage_location || '')}"></label>
         <label class="fld" style="grid-column:1/-1"><span>وصف</span><input class="input" id="pDesc" value="${esc(v.description || '')}"></label>
@@ -546,7 +540,6 @@
       category_id: Number($('#pCat').value) || null, subcategory_id: Number($('#pSub').value) || null,
       brand: $('#pBrand').value, unit_id: Number($('#pUnit').value),
       purchase_price_cents: cents('#pBuy'), retail_price_cents: cents('#pRetail'),
-      half_wholesale_cents: cents('#pHalf'), wholesale_cents: cents('#pWhole'),
       min_stock_milli: Math.round(Number($('#pMin').value || 0) * 1000),
       storage_location: $('#pLoc').value, description: $('#pDesc').value, is_active: true,
       image: state._image || null,
@@ -757,7 +750,7 @@
       const prod = state.products.find((x) => x.id === it.product_id);
       return { ...it, name: prod ? prod.name : '', unit_name: prod ? prod.unit_name : '', stock_milli: prod ? prod.stock_milli : 0 };
     });
-    state.priceLevel = p.price_level || 'retail';
+    state.priceLevel = 'retail';
     state.discount = p.discount_cents || 0;
     state.clientToken = null;
     closeModal();
@@ -1020,7 +1013,7 @@
     $('#cashPad').innerHTML = `
       <div class="kpi-row">
         <div class="kpi"><span>رصيد افتتاحي</span><b>${fmt(s.opening_balance_cents)} ج.م</b></div>
-        <div class="kpi"><span>المقبوضات</span><b>${fmt(s.receipts_cents)} ج.م</b><small>كاش ${fmt(s.sales_cash_cents)} · كارت ${fmt(s.sales_card_cents)}</small></div>
+        <div class="kpi"><span>المقبوضات</span><b>${fmt(s.receipts_cents)} ج.م</b><small>كاش ${fmt(s.sales_cash_cents)}${s.sales_card_cents ? ' · كارت (قديم) ' + fmt(s.sales_card_cents) : ''}</small></div>
         <div class="kpi"><span>المدفوعات</span><b>${fmt(s.payments_cents)} ج.م</b><small>مصروفات ${fmt(s.expenses_cents)} · سحب ${fmt(s.withdrawals_cents)}</small></div>
         <div class="kpi"><span>الرصيد المتوقع</span><b>${fmt(s.expected_cents)} ج.م</b></div>
         <div class="kpi"><span>الرصيد الفعلي</span><b>${s.actual_cents === null ? '—' : fmt(s.actual_cents)} ج.م</b><small>${s.actual_cents === null ? 'من آخر وردية مقفولة' : 'وردية مفتوحة — متوقع'}</small></div>
@@ -1064,7 +1057,7 @@
         <div class="rtable-head" style="grid-template-columns:.7fr 1fr .9fr 1.5fr 1fr 1fr .7fr"><span>#</span><span>التصنيف</span><span>المبلغ</span><span>ملاحظة</span><span>الطريقة</span><span>التاريخ</span><span>إجراء</span></div>
         ${list.expenses.map((e) => `<div class="rtable-row" style="grid-template-columns:.7fr 1fr .9fr 1.5fr 1fr 1fr .7fr">
           <span class="n">${e.id}</span><span>${esc(e.category_name || '')}</span><span class="n strong">${fmt(e.amount_cents)}</span>
-          <span>${esc(e.note || '')}</span><span>${esc(e.method === 'cash' ? 'نقدي' : e.method === 'card' ? 'كارت' : 'محفظة')}</span>
+          <span>${esc(e.note || '')}</span><span>${esc(e.method === 'cash' ? 'نقدي' : e.method === 'card' ? 'كارت (قديم)' : 'محفظة')}</span>
           <span class="n">${esc(e.spent_at || (e.created_at || '').slice(0, 10))}</span>
           <span><button class="mini-btn" data-exp="${e.id}">تعديل</button></span></div>`).join('') || '<div class="empty-note">مفيش مصروفات</div>'}
       </div>`;
@@ -1079,7 +1072,7 @@
         ${cats.map((c) => `<option value="${c.id}"${e && e.category_id === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
       <label class="fld"><span>المبلغ (ج.م)</span><input class="input" id="expAmt" inputmode="decimal" dir="ltr" value="${e ? (e.amount_cents / 100).toFixed(2) : ''}"></label>
       <label class="fld"><span>طريقة الدفع</span><select class="input" id="expMethod">
-        ${['cash', 'card', 'wallet'].map((m) => `<option value="${m}"${e && e.method === m ? ' selected' : ''}>${m === 'cash' ? 'نقدي' : m === 'card' ? 'كارت' : 'محفظة'}</option>`).join('')}</select></label>
+        ${['cash', 'wallet'].map((m) => `<option value="${m}"${e && e.method === m ? ' selected' : ''}>${m === 'cash' ? 'نقدي' : 'محفظة'}</option>`).join('')}</select></label>
       <label class="fld"><span>التاريخ</span><input class="input" id="expDate" type="date" dir="ltr" value="${e ? (e.spent_at || '') : new Date().toISOString().slice(0, 10)}"></label>
       <label class="fld"><span>ملاحظات</span><input class="input" id="expNote" value="${e ? esc(e.note || '') : ''}"></label>
       <div class="pay-err" id="expErr"></div>
@@ -1164,7 +1157,7 @@
     };
     $('#repPrint').onclick = () => window.print();
   };
-  const TOTAL_LABEL = { count: 'عدد', total_cents: 'الإجمالي', discount_cents: 'خصم', cash_cents: 'نقدي', card_cents: 'كارت', credit_cents: 'آجل',
+  const TOTAL_LABEL = { count: 'عدد', total_cents: 'الإجمالي', discount_cents: 'خصم', cash_cents: 'نقدي', card_cents: 'كارت (قديم)', credit_cents: 'آجل',
     cancelled: 'ملغية', sales_cents: 'مبيعات', cost_cents: 'تكلفة', returns_cents: 'مرتجعات', gross_profit_cents: 'ربح إجمالي',
     expenses_cents: 'مصروفات', net_profit_cents: 'صافي الربح', invoices: 'فواتير', paid_cents: 'مدفوع', supplier_payments_cents: 'سداد موردين',
     items: 'أصناف', stock_cost_cents: 'قيمة المخزون (تكلفة)', stock_retail_cents: 'قيمة المخزون (بيع)', low: 'قارب على النفاد', out: 'نفد',
@@ -1210,7 +1203,7 @@
         <option value="">— اختار عميل —</option>
         ${state.customers.map((c) => `<option value="${c.id}">${esc(c.name)} — مستحق ${money(c.balance_cents)}</option>`).join('')}</select></label>
       <label class="fld"><span>المبلغ (ج.م)</span><input class="input" id="colAmt" inputmode="decimal" dir="ltr" placeholder="0.00"></label>
-      <label class="fld"><span>طريقة الدفع</span><select class="input" id="colMethod"><option value="cash">نقدي</option><option value="card">كارت</option><option value="wallet">محفظة</option></select></label>
+      <label class="fld"><span>طريقة الدفع</span><select class="input" id="colMethod"><option value="cash">نقدي</option><option value="wallet">محفظة</option></select></label>
       <label class="fld"><span>ملاحظة</span><input class="input" id="colNote" placeholder="دفعة تحت الحساب"></label>
       <div class="pay-err" id="colErr"></div>
       <div class="modal-actions"><button class="ghost-btn" data-close>رجوع</button><button class="pay-btn" id="colSave">تحصيل وإيصال</button></div>`);
@@ -1234,13 +1227,13 @@
   };
 
   /* ---------- Excel (web build) ---------- */
-  const EXCEL_COLS = ['SKU', 'الباركود', 'الاسم', 'التصنيف', 'التصنيف الفرعي', 'الوحدة', 'العلامة التجارية', 'سعر الشراء', 'سعر القطاعي', 'سعر نصف الجملة', 'سعر الجملة', 'الحد الأدنى', 'مكان التخزين', 'الكمية الافتتاحية', 'تكلفة الوحدة'];
+  const EXCEL_COLS = ['SKU', 'الباركود', 'الاسم', 'التصنيف', 'التصنيف الفرعي', 'الوحدة', 'العلامة التجارية', 'سعر الشراء', 'سعر القطاعي', 'الحد الأدنى', 'مكان التخزين', 'الكمية الافتتاحية', 'تكلفة الوحدة'];
   const stamp = () => new Date().toISOString().slice(0, 10);
   const excelTemplate = async () => {
     const units = await api('units.list'); const cats = await api('categories.list');
     const ex = [
-      ['SKU-9001', '', 'مفتاح ربط ١٢ مم', 'العدد اليدوية', 'مفاتيح', 'قطعة', 'ستانلي', 85, 120, 110, 100, 5, 'أ-١٠', 20, 85],
-      ['SKU-9002', '', 'مسامير صاج ١ بوصة', 'المسامير والمثبتات', 'مسامير', 'كيلو', '', 30, 42, 39, 36, 10, 'ج-٠٥', 50, 30],
+      ['SKU-9001', '', 'مفتاح ربط ١٢ مم', 'العدد اليدوية', 'مفاتيح', 'قطعة', 'ستانلي', 85, 120, 5, 'أ-١٠', 20, 85],
+      ['SKU-9002', '', 'مسامير صاج ١ بوصة', 'المسامير والمثبتات', 'مسامير', 'كيلو', '', 30, 42, 10, 'ج-٠٥', 50, 30],
     ].map((r) => Object.fromEntries(EXCEL_COLS.map((c, i) => [c, r[i]])));
     await window.webExcel.download('نموذج-استيراد-المنتجات.xlsx', [
       { name: 'المنتجات', rows: ex, header: EXCEL_COLS, widths: EXCEL_COLS.map(() => 18) },
@@ -1251,7 +1244,7 @@
   const excelExportProducts = async () => {
     const list = await api('products.list', {});
     const rows = list.map((p) => ({ 'SKU': p.sku, 'الباركود': p.barcode || '', 'الباركود الداخلي': p.custom_barcode || '', 'الاسم': p.name, 'التصنيف': p.category_name || '', 'التصنيف الفرعي': p.subcategory_name || '', 'الوحدة': p.unit_name,
-      'العلامة التجارية': p.brand || '', 'سعر الشراء': p.purchase_price_cents / 100, 'سعر القطاعي': p.retail_price_cents / 100, 'سعر نصف الجملة': p.half_wholesale_cents / 100, 'سعر الجملة': p.wholesale_cents / 100,
+      'العلامة التجارية': p.brand || '', 'سعر الشراء': p.purchase_price_cents / 100, 'سعر القطاعي': p.retail_price_cents / 100,
       'متوسط التكلفة': p.cost_cents / 100, 'الكمية الحالية': p.stock_milli / 1000, 'قيمة المخزون (تكلفة)': Math.round(p.stock_milli * p.cost_cents / 1000) / 100, 'الحد الأدنى': p.min_stock_milli / 1000, 'مكان التخزين': p.storage_location || '', 'الحالة': p.is_active ? 'نشط' : 'غير نشط' }));
     await window.webExcel.download('المنتجات-' + stamp() + '.xlsx', [{ name: 'المنتجات', rows, widths: [14, 16, 16, 28, 18, 18, 10, 14, 11, 11, 13, 11, 13, 12, 16, 11, 14, 9] }]);
     toast(list.length + ' منتج اتصدروا');
@@ -1309,8 +1302,8 @@
       <div id="exNew" class="stk-list"></div>
       <div class="receipt-lite" id="exSum"></div>
       <div class="ex-grid">
-        <label class="fld"><span>دفع الجديد</span><select class="input" id="exPay"><option value="cash">كاش</option><option value="card">كارت</option><option value="credit">آجل على العميل</option></select></label>
-        <label class="fld"><span>رد المرتجع</span><select class="input" id="exRef"><option value="cash">كاش</option><option value="card">كارت</option><option value="credit">رصيد على حساب العميل</option></select></label>
+        <label class="fld"><span>دفع الجديد</span><select class="input" id="exPay"><option value="cash">كاش</option><option value="credit">آجل على العميل</option></select></label>
+        <label class="fld"><span>رد المرتجع</span><select class="input" id="exRef"><option value="cash">كاش</option><option value="credit">رصيد على حساب العميل</option></select></label>
       </div>
       <label class="fld"><span>سبب الاستبدال</span><input class="input" id="exReason" placeholder="مثال: مقاس غلط"></label>
       <label class="fld"><span>كلمة سر مدير المحل (لو الآجل تجاوز الحد)</span><input class="input" id="exPin" type="password" dir="ltr"></label>
@@ -1357,13 +1350,18 @@
   const bind = () => {
     document.addEventListener('change', (e) => { if (e.target && e.target.id === 'prodFile' && e.target.files[0]) excelImportFile(e.target.files[0]); });
     $('#railNav').addEventListener('click', (e) => { const b = e.target.closest('.rail-btn'); if (b) setView(b.dataset.view); });
-    $('#railUser').addEventListener('click', async () => {
-      await api('auth.logout');
-      state.user = null;
+    const doLogout = async () => {
+      if (state.cart.length && !confirm('فيه فاتورة مفتوحة، لو خرجت هتتفرغ. نخرج؟')) return;
+      await api('auth.logout', { token: storedToken() });
+      try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
+      state.user = null; state.cart = []; state.discount = 0; state.view = 'cashier';
       $('#railUser').textContent = 'دخول';
+      $('#modalLayer').hidden = true; $('#modalLayer').innerHTML = '';
       $('#loginScreen').hidden = false;
       await showLogin();
-    });
+    };
+    $('#railUser').addEventListener('click', doLogout);
+    $('#logoutBtn').addEventListener('click', doLogout);
     const lf = $('#loginForm');
     if (lf) lf.addEventListener('submit', (e) => { e.preventDefault(); doLogin($('#loginEmail').value.trim(), $('#loginPass').value); });
 
@@ -1391,7 +1389,6 @@
       if (!b) return;
       bump(Number(b.closest('.crow').dataset.id), b.dataset.act === 'plus' ? 1 : -1);
     });
-    $('#priceLevel').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) applyLevel(b.dataset.lvl); });
     $('#clearCart').addEventListener('click', () => { state.cart = []; state.discount = 0; state.clientToken = null; renderCart(); });
     $('#holdBtn').addEventListener('click', holdCurrent);
     $('#heldBtn').addEventListener('click', openHeld);
@@ -1407,7 +1404,8 @@
       if (t.closest('[data-close]') || t.id === 'modalLayer') { closeModal(); return; }
       const m = t.closest('[data-method]');
       if (m) { state.pay.method = m.dataset.method; renderPay(); return; }
-      if (t.id === 'confirmPay') { doPay(); return; }
+      if (t.id === 'confirmPay') { doPay(false); return; }
+      if (t.id === 'confirmPayPrint') { doPay(true); return; }
       const go = t.closest('[data-goto]');
       if (go) { closeModal(); setView(go.dataset.goto); return; }
       const res = t.closest('[data-resume]');
@@ -1482,7 +1480,7 @@
             ${invs.map((i) => `<option value="${i.id}">${esc(i.number)} — ${money(i.total_cents)} ج.م</option>`).join('')}</select></label>
           <div id="retLines" class="stk-list"></div>
           <label class="fld" style="margin-top:8px"><span>طريقة الرد</span><select class="input" id="retMethod">
-            <option value="cash">كاش</option><option value="card">كارت</option><option value="credit">رصيد على حساب العميل</option></select></label>
+            <option value="cash">كاش</option><option value="credit">رصيد على حساب العميل</option></select></label>
           <label class="fld"><span>سبب المرتجع</span><input class="input" id="retReason" placeholder="مثال: مقاس غلط"></label>
           <div class="pay-err" id="retErr"></div>
           <div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="saveSaleReturn">حفظ المرتجع</button></div>`, 'modal-wide');
@@ -1593,8 +1591,7 @@
     document.addEventListener('input', (e) => {
       const t = e.target;
       if (t.id === 'fq') { prodFilters.q = t.value; clearTimeout(bind._t); bind._t = setTimeout(renderProducts, 250); }
-      if (t.id === 'payCash') { state.pay.cash = t.value; refreshMixed(); }
-      if (t.id === 'payCard') { state.pay.card = t.value; refreshMixed(); }
+      if (t.id === 'payCash') state.pay.cash = t.value;
       if (t.id === 'payPin') state.pay.pass = t.value;
     });
   };
@@ -1622,9 +1619,18 @@
   const init = async () => {
     bind();
     tick();
-    const me = await api('auth.me');
-    if (me && me.ok) { state.user = me.user; $('#loginScreen').hidden = true; $('#ticketCashier').textContent = me.user.name; await boot(); }
-    else { $('#loginScreen').hidden = false; await showLogin(); }
+    let me = await api('auth.me');
+    if (!me || !me.ok) {
+      const tk = storedToken();
+      if (tk) { me = await api('auth.resume', { token: tk }); if (!me || !me.ok) { try { localStorage.removeItem(TOKEN_KEY); } catch (e) {} } }
+    }
+    if (me && me.ok) {
+      state.user = me.user; $('#loginScreen').hidden = true;
+      $('#ticketCashier').textContent = me.user.name;
+      $('#railUser').textContent = (me.user.name || '').split(' ')[0];
+      $('#railUser').title = me.user.name + ' — ' + (ROLE_LABEL[me.user.role] || me.user.role);
+      await boot();
+    } else { $('#loginScreen').hidden = false; await showLogin(); }
   };
 
   init();

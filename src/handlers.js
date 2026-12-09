@@ -31,8 +31,13 @@ function build(db, opts = {}) {
   ]);
 
   const H = {
-    'auth.login': (p) => { const r = S.login(db, p); if (r.ok) session.user = r.user; return r; },
-    'auth.logout': () => { session.user = null; return { ok: true }; },
+    'auth.login': (p) => {
+      const r = S.login(db, p);
+      if (r.ok) { session.user = r.user; if (p && p.remember) r.token = S.createSession(db, r.user.id); }
+      return r;
+    },
+    'auth.resume': (p) => { const r = S.resumeSession(db, p && p.token); if (r.ok) session.user = r.user; return r; },
+    'auth.logout': (p) => { session.user = null; if (p && p.token) S.dropSession(db, p.token); return { ok: true }; },
     'auth.me': () => ({ ok: !!session.user, user: session.user }),
     'auth.verifyManager': (p) => S.verifyManager(db, p.password),
 

@@ -54,8 +54,6 @@ CREATE TABLE IF NOT EXISTS products (
   unit_id             INTEGER NOT NULL REFERENCES units(id),
   purchase_price_cents INTEGER NOT NULL DEFAULT 0,
   retail_price_cents   INTEGER NOT NULL DEFAULT 0,
-  half_wholesale_cents INTEGER NOT NULL DEFAULT 0,
-  wholesale_cents      INTEGER NOT NULL DEFAULT 0,
   cost_cents           INTEGER NOT NULL DEFAULT 0,
   min_stock_milli      INTEGER NOT NULL DEFAULT 0,
   storage_location     TEXT,
@@ -145,7 +143,7 @@ CREATE TABLE IF NOT EXISTS invoice_lines (
   invoice_id       INTEGER NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
   product_id       INTEGER NOT NULL REFERENCES products(id),
   qty_milli        INTEGER NOT NULL,
-  price_level      TEXT NOT NULL CHECK (price_level IN ('retail','half','whole')),
+  price_level      TEXT NOT NULL DEFAULT 'retail', -- only 'retail' is written now; old databases may still hold 'half'/'whole' on past lines
   unit_price_cents INTEGER NOT NULL,
   unit_cost_cents  INTEGER NOT NULL,
   line_total_cents INTEGER NOT NULL
@@ -288,3 +286,12 @@ CREATE TABLE IF NOT EXISTS stocktake_lines (
 );
 CREATE INDEX IF NOT EXISTS idx_purch_date ON purchases(created_at);
 CREATE INDEX IF NOT EXISTS idx_sret_date ON sale_returns(created_at);
+
+-- "remember me" on the device: a random token kept in the browser, never the password.
+CREATE TABLE IF NOT EXISTS web_sessions (
+  id         INTEGER PRIMARY KEY,
+  token      TEXT NOT NULL UNIQUE,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);

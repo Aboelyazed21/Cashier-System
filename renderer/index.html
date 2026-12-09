@@ -48,6 +48,7 @@
       </div>
       <div class="tb-right">
         <div class="tb-clock"><b id="clockTime">--:--</b><span id="clockDate"></span></div>
+        <button class="logout-btn" id="logoutBtn" type="button" title="تسجيل الخروج"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9.6 4.4H6.2A1.6 1.6 0 0 0 4.6 6v12a1.6 1.6 0 0 0 1.6 1.6h3.4M14.4 8l4 4-4 4M18.4 12H9.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>خروج</span></button>
       </div>
     </header>
 
@@ -62,11 +63,6 @@
         <div class="ticket-no"><h2>الفاتورة</h2><p><span id="ticketNo">جديدة</span> · <span id="ticketCashier">—</span></p></div>
         <button class="icon-btn" id="clearCart" title="تفريغ الفاتورة">×</button>
       </header>
-      <div class="price-level" id="priceLevel">
-        <button data-lvl="retail" class="is-active">قطاعي</button>
-        <button data-lvl="half">نصف جملة</button>
-        <button data-lvl="whole">جملة</button>
-      </div>
       <div class="ticket-body" id="cartList"></div>
       <footer class="ticket-foot">
         <div class="totals">
@@ -114,6 +110,7 @@
         <input class="input" id="loginEmail" type="email" dir="ltr" inputmode="email" autocomplete="username" placeholder="name@example.com"></label>
       <label class="fld"><span>كلمة السر</span>
         <input class="input" id="loginPass" type="password" dir="ltr" autocomplete="current-password" placeholder="••••••••"></label>
+      <label class="login-remember"><input type="checkbox" id="loginRemember" checked><span>افتكرني على الجهاز ده</span></label>
       <button class="pay-btn wide" id="loginBtn" type="submit">دخول</button>
     </form>
     <div class="login-err" id="loginErr"></div>
