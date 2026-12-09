@@ -1355,6 +1355,7 @@
       await api('auth.logout', { token: storedToken() });
       try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
       state.user = null; state.cart = []; state.discount = 0; state.view = 'cashier';
+      renderCart();
       $('#railUser').textContent = 'دخول';
       $('#modalLayer').hidden = true; $('#modalLayer').innerHTML = '';
       $('#loginScreen').hidden = false;
