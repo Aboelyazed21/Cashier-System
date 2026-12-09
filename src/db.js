@@ -32,8 +32,11 @@ function open(file) {
 /* The display name of the two shipped accounts follows ACCOUNTS on every open, so an older
    database picks up a renamed account without touching invoices, receipts or audit rows. */
 function syncAccountNames(db) {
+  /* Runs once per database. After that the manager owns the accounts from the users screen. */
+  if (db.prepare("SELECT 1 FROM settings WHERE key='accounts_synced'").get()) return;
   const up = db.prepare('UPDATE users SET name=?, email=? WHERE id=? AND (name<>? OR email<>?)');
   for (const a of ACCOUNTS) up.run(a.name, a.email, a.id, a.name, a.email);
+  db.prepare("INSERT INTO settings (key, value) VALUES ('accounts_synced', '1')").run();
 }
 
 const now = () => new Date().toISOString();
@@ -206,4 +209,5 @@ db.prepare('INSERT INTO expenses (category_id, amount_cents, method, note, user_
   tx();
 }
 
-module.exports = { open, checkPassword, now, ACCOUNTS };
+const hashPassword = (pw) => bcrypt.hashSync(String(pw), 10);
+module.exports = { open, checkPassword, hashPassword, now, ACCOUNTS };

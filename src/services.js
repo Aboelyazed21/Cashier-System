@@ -1,6 +1,6 @@
 'use strict';
 /* Business logic for phase 1. Every function takes (db, ...) and never touches the UI. */
-const { checkPassword, now } = require('./db');
+const { checkPassword, hashPassword, now } = require('./db');
 
 const getSetting = (db, key, dflt) => {
   const r = db.prepare('SELECT value FROM settings WHERE key=?').get(key);
@@ -797,3 +797,46 @@ function importProducts(db, { rows, mode, dry }, user) {
   return { ok: true, dry: false, ...summary };
 }
 Object.assign(module.exports, { commitExchange, importProducts, IMPORT_COLUMNS });
+
+/* ---------------- users (manager only) ---------------- */
+const listUsers = (db) => db.prepare('SELECT id, name, email, role, is_active, created_at FROM users ORDER BY id').all();
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function saveUser(db, p, actor) {
+  const name = String(p.name || '').trim();
+  const email = String(p.email || '').trim().toLowerCase();
+  const role = p.role;
+  if (!name) return { ok: false, error: 'الاسم مطلوب' };
+  if (!EMAIL_RE.test(email)) return { ok: false, error: 'الإيميل مش صحيح' };
+  if (role !== 'admin' && role !== 'cashier') return { ok: false, error: 'الصلاحية لازم تكون مدير المحل أو كاشير' };
+  const dup = db.prepare('SELECT id FROM users WHERE lower(email)=? AND id IS NOT ?').get(email, p.id || null);
+  if (dup) return { ok: false, error: 'الإيميل ده مستخدم لحساب تاني' };
+  if (!p.id) {
+    const pw = String(p.password || '');
+    if (pw.length < 8) return { ok: false, error: 'كلمة السر لازم ٨ حروف على الأقل' };
+    const r = db.prepare('INSERT INTO users (name, email, role, password_hash, is_active, created_at) VALUES (?,?,?,?,1,?)').run(name, email, role, hashPassword(pw), now());
+    audit(db, actor, 'user.create', 'user', r.lastInsertRowid, { email, role });
+    return { ok: true, id: r.lastInsertRowid };
+  }
+  const cur = db.prepare('SELECT * FROM users WHERE id=?').get(p.id);
+  if (!cur) return { ok: false, error: 'الحساب مش موجود' };
+  const active = p.is_active === undefined ? cur.is_active : (p.is_active ? 1 : 0);
+  const losesAdmin = cur.role === 'admin' && cur.is_active && (role !== 'admin' || !active);
+  if (losesAdmin) {
+    if (cur.id === actor.id) return { ok: false, error: 'مينفعش تعطّل أو تنزّل صلاحية حسابك أنت' };
+    const others = db.prepare("SELECT COUNT(*) n FROM users WHERE role='admin' AND is_active=1 AND id<>?").get(cur.id).n;
+    if (!others) return { ok: false, error: 'لازم يفضل مدير محل واحد شغال على الأقل' };
+  }
+  db.prepare('UPDATE users SET name=?, email=?, role=?, is_active=? WHERE id=?').run(name, email, role, active, cur.id);
+  audit(db, actor, active !== cur.is_active ? (active ? 'user.enable' : 'user.disable') : 'user.update', 'user', cur.id, { email, role });
+  return { ok: true, id: cur.id };
+}
+function resetUserPassword(db, p, actor) {
+  const pw = String(p.password || '');
+  if (pw.length < 8) return { ok: false, error: 'كلمة السر لازم ٨ حروف على الأقل' };
+  const u = db.prepare('SELECT id, email FROM users WHERE id=?').get(p.id);
+  if (!u) return { ok: false, error: 'الحساب مش موجود' };
+  db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(hashPassword(pw), u.id);
+  audit(db, actor, 'user.password_reset', 'user', u.id, { email: u.email });
+  return { ok: true };
+}
+Object.assign(module.exports, { listUsers, saveUser, resetUserPassword });

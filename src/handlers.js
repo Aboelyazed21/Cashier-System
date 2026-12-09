@@ -27,7 +27,7 @@ function build(db, opts = {}) {
     'shifts.list', 'shifts.any', 'cashbox.summary', 'cashbox.movements', 'cashbox.withdraw', 'cashbox.deposit',
     'expenses.list', 'expenses.create', 'expenses.update', 'expense_categories.list',
     'expense_categories.save', 'expense_categories.delete',
-    'reports.get', 'audit.list',
+    'reports.get', 'audit.list', 'users.list', 'users.save', 'users.resetPassword',
   ]);
 
   const H = {
@@ -85,6 +85,9 @@ function build(db, opts = {}) {
     'purchases.return': (p) => S.commitPurchaseReturn(db, p, need()),
     'purchases.returns': () => S.listPurchaseReturns(db),
     'returns.sale.create': (p) => S.commitSaleReturn(db, p, need()),
+    'users.list': () => S.listUsers(db),
+    'users.save': (p) => S.saveUser(db, p, need()),
+    'users.resetPassword': (p) => S.resetUserPassword(db, p, need()),
     'exchange.create': (p) => S.commitExchange(db, p, need()),
     'products.import': (p) => S.importProducts(db, p, need()),
     'returns.sale.list': () => S.listSaleReturns(db),

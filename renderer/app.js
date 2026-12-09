@@ -638,10 +638,59 @@
           ${f('اسم المحل', 'sName', s.store_name)}${f('التليفون', 'sPhone', s.store_phone)}${f('العنوان', 'sAddr', s.store_address)}</div></div>
       </div>
       <div class="mhead-acts" style="justify-content:flex-end"><button class="pay-btn" id="saveSettings">حفظ الإعدادات</button></div>`;
+    renderUsersCard();
     if (window.webBackup) renderBackupCard();
   };
 
   /* ---------- local backup (web build only) ---------- */
+  /* ---------- users (manager only) ---------- */
+  const renderUsersCard = async () => {
+    if (!state.user || state.user.role !== 'admin') return;
+    const list = await api('users.list');
+    const old = $('#setPad .users-card'); if (old) old.remove();
+    const card = document.createElement('div');
+    card.className = 'set-card users-card'; card.style.gridColumn = '1 / -1';
+    const roleName = (r) => (r === 'admin' ? 'مدير المحل' : 'كاشير');
+    card.innerHTML = `<div class="panel-head"><h3>المستخدمين والصلاحيات</h3><button class="ghost-btn" id="usrNew">+ حساب جديد</button></div><div class="panel-body">
+      <p class="pane-hint" style="margin-top:0">مدير المحل بيضيف الكاشير ويحدد كلمة سره. كلمات السر بتتخزن مشفّرة ومحدش (ولا إنت) يقدر يشوفها بعد الحفظ، لو اتنست بتتعمل كلمة جديدة.</p>
+      <div class="receipt-lite">${list.map((u) => `<div class="rl-row" style="gap:10px;align-items:center;flex-wrap:wrap"><span><b>${esc(u.name)}</b> · <span dir="ltr">${esc(u.email)}</span> · ${roleName(u.role)}${u.is_active ? '' : ' · <b style="color:var(--danger,#b3261e)">معطّل</b>'}</span>
+        <span><button class="mini-btn" data-usredit="${u.id}">تعديل</button> <button class="mini-btn" data-usrpw="${u.id}">كلمة سر جديدة</button> <button class="mini-btn" data-usrtog="${u.id}">${u.is_active ? 'تعطيل' : 'تفعيل'}</button></span></div>`).join('')}</div></div>`;
+    const grid = $('#setPad .set-grid'); grid.insertBefore(card, grid.firstChild);
+    const byId = (id) => list.find((u) => u.id === Number(id));
+    const form = (u) => {
+      openModal(`<div class="modal-head"><div><h3>${u ? 'تعديل حساب' : 'حساب جديد'}</h3></div><button class="icon-btn" data-close>×</button></div>
+        <label class="fld"><span>الاسم الظاهر</span><input class="input" id="uName" value="${u ? esc(u.name) : ''}"></label>
+        <label class="fld"><span>الإيميل (لتسجيل الدخول)</span><input class="input" id="uEmail" dir="ltr" value="${u ? esc(u.email) : ''}"></label>
+        <label class="fld"><span>الصلاحية</span><select class="input" id="uRole"><option value="cashier"${u && u.role === 'cashier' ? ' selected' : ''}>كاشير</option><option value="admin"${u && u.role === 'admin' ? ' selected' : ''}>مدير المحل</option></select></label>
+        ${u ? '' : '<label class="fld"><span>كلمة السر (٨ حروف على الأقل)</span><input class="input" id="uPass" type="password" dir="ltr" autocomplete="new-password"></label>'}
+        <div class="pay-err" id="uErr"></div>
+        <div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="uSave">حفظ</button></div>`);
+      $('#uSave').onclick = async () => {
+        const r = await api('users.save', { id: u ? u.id : undefined, name: $('#uName').value, email: $('#uEmail').value, role: $('#uRole').value, password: u ? undefined : $('#uPass').value });
+        if (!r.ok) { $('#uErr').textContent = r.error; return; }
+        closeModal(); toast('اتحفظ الحساب'); renderUsersCard();
+      };
+    };
+    $('#usrNew').onclick = () => form(null);
+    $$('[data-usredit]').forEach((b) => { b.onclick = () => form(byId(b.dataset.usredit)); });
+    $$('[data-usrtog]').forEach((b) => { b.onclick = async () => {
+      const u = byId(b.dataset.usrtog);
+      const r = await api('users.save', { id: u.id, name: u.name, email: u.email, role: u.role, is_active: !u.is_active });
+      toast(r.ok ? (u.is_active ? 'اتعطّل الحساب' : 'اتفعّل الحساب') : r.error, !r.ok); renderUsersCard();
+    }; });
+    $$('[data-usrpw]').forEach((b) => { b.onclick = () => {
+      const u = byId(b.dataset.usrpw);
+      openModal(`<div class="modal-head"><div><h3>كلمة سر جديدة</h3><p>${esc(u.email)}</p></div><button class="icon-btn" data-close>×</button></div>
+        <label class="fld"><span>كلمة السر الجديدة (٨ حروف على الأقل)</span><input class="input" id="pwNew" type="password" dir="ltr" autocomplete="new-password"></label>
+        <div class="pay-err" id="pwErr"></div><div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="pwSave">حفظ</button></div>`);
+      $('#pwSave').onclick = async () => {
+        const r = await api('users.resetPassword', { id: u.id, password: $('#pwNew').value });
+        if (!r.ok) { $('#pwErr').textContent = r.error; return; }
+        closeModal(); toast('اتغيرت كلمة السر');
+      };
+    }; });
+  };
+
   const renderBackupCard = async () => {
     const i = await window.webBackup.info();
     const autos = await window.webBackup.listAuto();
