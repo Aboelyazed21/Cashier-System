@@ -2,12 +2,14 @@
 /* One dispatcher shared by the Electron main process and the local dev server. */
 const S = require('./services');
 const { audit } = require('./services');
+const F = require('./finance');
 
 function build(db, opts = {}) {
   const fs = require('fs');
   const path = require('path');
   const crypto = require('crypto');
   const imagesDir = opts.imagesDir || path.join(process.cwd(), 'data', 'images');
+  F.ensureSchema(db);
   const session = { user: null };
   const need = () => {
     if (!session.user) throw new Error('لازم تسجل دخول الأول');
@@ -22,6 +24,10 @@ function build(db, opts = {}) {
     'purchases.list', 'purchases.get', 'purchases.create', 'purchases.return', 'purchases.returns',
     'returns.sale.create', 'stocktakes.list', 'stocktakes.create',
     'images.save', 'images.remove',
+    'shifts.list', 'shifts.any', 'cashbox.summary', 'cashbox.movements', 'cashbox.withdraw', 'cashbox.deposit',
+    'expenses.list', 'expenses.create', 'expenses.update', 'expense_categories.list',
+    'expense_categories.save', 'expense_categories.delete',
+    'reports.get', 'audit.list',
   ]);
 
   const H = {
@@ -90,6 +96,32 @@ function build(db, opts = {}) {
     'held.list': () => S.listHeld(db, need()),
     'held.save': (p) => S.holdInvoice(db, p, need()),
     'held.drop': (p) => S.dropHeld(db, p.id),
+
+    /* phase 3: shifts, cashbox, expenses, collections, reports, audit */
+    'shifts.current': () => F.currentShift(db, need()),
+    'shifts.open': (p) => F.openShift(db, p, need()),
+    'shifts.close': (p) => F.closeShift(db, p, need()),
+    'shifts.report': (p) => {
+      const u = need();
+      const r = F.shiftReport(db, p.id);
+      if (u.role !== 'admin' && r.ok && r.shift.user_id !== u.id) return { ok: false, error: 'الوردية دي مش بتاعتك' };
+      return r;
+    },
+    'shifts.list': (p) => F.listShifts(db, p || {}),
+    'cashbox.summary': (p) => F.cashboxSummary(db, p || {}),
+    'cashbox.movements': (p) => F.cashboxMovements(db, p || {}),
+    'cashbox.withdraw': (p) => F.withdraw(db, p, need()),
+    'cashbox.deposit': (p) => F.deposit(db, p, need()),
+    'expenses.list': (p) => F.listExpenses(db, p || {}),
+    'expenses.create': (p) => F.createExpense(db, p, need()),
+    'expenses.update': (p) => F.updateExpense(db, p, need()),
+    'expense_categories.list': () => F.listExpenseCategories(db),
+    'expense_categories.save': (p) => F.saveExpenseCategory(db, p.category || {}, need()),
+    'expense_categories.delete': (p) => F.deleteExpenseCategory(db, p.id, need()),
+    'customers.pay': (p) => F.createCustomerPayment(db, p, need()),
+    'customers.payments': (p) => F.listCustomerPayments(db, p || {}),
+    'reports.get': (p) => F.report(db, p.key, p || {}),
+    'audit.list': (p) => F.listAudit(db, p || {}),
   };
 
   return async function dispatch(channel, payload) {

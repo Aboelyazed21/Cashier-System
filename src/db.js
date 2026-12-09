@@ -14,8 +14,8 @@ function checkPassword(password, stored) {
 }
 
 const ACCOUNTS = [
-  { id: 1, name: 'حاتم عبد العال', email: 'hatem@minibra-pos.app', role: 'admin', hash: "$2b$12$Bvd3MfyWyNVo3Oye89ooZ.RI1wSjN1Vh4o.tFqbzAuGMQbrKkhD4S" },
-  { id: 2, name: 'أحمد سيد', email: 'ahmed@minibra-pos.app', role: 'cashier', hash: "$2b$12$GmvEGv5X6CAUxWMsFv8OROuJ2/ToUQuP0f5idibQMdJ170LWYogf." },
+  { id: 1, name: 'حماده', email: 'hatem@minibra-pos.app', role: 'admin', hash: "$2b$12$Bvd3MfyWyNVo3Oye89ooZ.RI1wSjN1Vh4o.tFqbzAuGMQbrKkhD4S" },
+  { id: 2, name: 'حماده', email: 'ahmed@minibra-pos.app', role: 'cashier', hash: "$2b$12$GmvEGv5X6CAUxWMsFv8OROuJ2/ToUQuP0f5idibQMdJ170LWYogf." },
 ];
 
 function open(file) {
@@ -25,7 +25,15 @@ function open(file) {
   db.exec(fs.readFileSync(SCHEMA, 'utf8'));
   migrateAccounts(db);
   seed(db);
+  syncAccountNames(db);
   return db;
+}
+
+/* The display name of the two shipped accounts follows ACCOUNTS on every open, so an older
+   database picks up a renamed account without touching invoices, receipts or audit rows. */
+function syncAccountNames(db) {
+  const up = db.prepare('UPDATE users SET name=? WHERE email=? AND name<>?');
+  for (const a of ACCOUNTS) up.run(a.name, a.email, a.name);
 }
 
 const now = () => new Date().toISOString();

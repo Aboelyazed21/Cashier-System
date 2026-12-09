@@ -52,7 +52,8 @@
   const ROLE_LABEL = { admin: 'مدير المحل', cashier: 'كاشير' };
   const NAV_ROLES = { dashboard: ['admin'], purchases: ['admin'], suppliers: ['admin'], returns: ['admin'],
     stocktaking: ['admin'], customers: ['admin'], settings: ['admin'], categories: ['admin'],
-    cashier: ['admin', 'cashier'], invoices: ['admin', 'cashier'], products: ['admin', 'cashier'] };
+    cashier: ['admin', 'cashier'], invoices: ['admin', 'cashier'], products: ['admin', 'cashier'],
+    shifts: ['admin', 'cashier'], cashbox: ['admin'], expenses: ['admin'], reports: ['admin'], audit: ['admin'] };
   const canSee = (view) => (NAV_ROLES[view] || ['admin']).includes(state.user && state.user.role);
   const priceOf = (p, lvl) => (lvl === 'half' ? p.half_wholesale_cents : lvl === 'whole' ? p.wholesale_cents : p.retail_price_cents);
 
@@ -87,6 +88,11 @@
   /* ---------- shell ---------- */
   const TITLES = {
     cashier: ['الكاشير', 'بيع سريع بالاسم أو SKU أو الباركود'],
+    shifts: ['الوردية', 'افتح وردية برصيد افتتاحي، واقفلها بالنقدية الفعلية وتقرير'],
+    cashbox: ['الخزينة', 'الرصيد الافتتاحي والمقبوضات والمدفوعات والمتوقع والفعلي والعجز'],
+    expenses: ['المصروفات', 'تصنيفات قابلة للإدارة، مبلغ وتاريخ وطريقة دفع وملاحظات'],
+    reports: ['مركز التقارير', 'عشرة تقارير بمدى تاريخ وبحث وتفاصيل وتصدير'],
+    audit: ['سجل التدقيق', 'كل عملية حساسة: المستخدم والوقت والقديم والجديد والسبب — للقراءة فقط'],
     dashboard: ['لوحة التحكم', 'ملخص اليوم — كل رقم بيفتح تفاصيله'],
     invoices: ['الفواتير', 'كل الفواتير المسجلة وإعادة الطباعة والإلغاء'],
     products: ['المنتجات', 'بيانات المنتج كاملة والأسعار الثلاثة والمخزون'],
@@ -121,6 +127,11 @@
     if (v === 'returns') renderReturns();
     if (v === 'stocktaking') renderStocktaking();
     if (v === 'settings') renderSettings();
+    if (v === 'shifts') renderShifts();
+    if (v === 'cashbox') renderCashbox();
+    if (v === 'expenses') renderExpenses();
+    if (v === 'reports') renderReports();
+    if (v === 'audit') renderAudit();
   };
 
   /* ---------- POS: catalogue ---------- */
@@ -811,6 +822,313 @@
       <label class="fld"><span>كلمة سر مدير المحل للاعتماد</span><input class="input" id="stkPin" type="password" dir="ltr" autocomplete="off" placeholder="كلمة سر المدير"></label>
       <div class="pay-err" id="stkErr"></div>
       <div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="stkSave">اعتماد الجرد</button></div>`, 'modal-wide');
+  };
+
+  /* ================= phase 3: shifts, cashbox, expenses, reports, audit ================= */
+  const fmt = (c) => money(c || 0);
+  const parseMaybe = (v) => { if (!v) return ''; try { const o = JSON.parse(v); return typeof o === 'string' ? o : JSON.stringify(o); } catch (e) { return String(v); } };
+  const csvCell = (v) => '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"';
+
+  /* ---------- shifts ---------- */
+  const renderShifts = async () => {
+    const cur = await api('shifts.current');
+    const isAdmin = state.user.role === 'admin';
+    const all = isAdmin ? await api('shifts.list', {}) : { shifts: [] };
+    const sh = cur.shift;
+    let head;
+    if (!sh) {
+      head = `<div class="panel" style="padding:16px">
+        <h3 style="margin:0 0 4px">مفيش وردية مفتوحة</h3>
+        <p class="pane-hint" style="margin:0 0 12px">افتح وردية واكتب الرصيد الافتتاحي اللي في الدرج. أي بيع أو تحصيل أو مصروف بعد كده بيتسجل عليها.</p>
+        <label class="fld" style="max-width:260px"><span>الرصيد الافتتاحي (ج.م)</span>
+          <input class="input" id="shiftOpen" inputmode="decimal" dir="ltr" placeholder="0.00"></label>
+        <button class="pay-btn" id="shiftOpenBtn" style="margin-top:10px">فتح الوردية</button>
+      </div>`;
+    } else {
+      const diff = 0;
+      head = `<div class="panel" style="padding:16px">
+        <div class="mhead"><div><h3 style="margin:0">وردية مفتوحة #${sh.id}</h3>
+          <p class="pane-hint" style="margin:2px 0 0">بدأت ${dtime(sh.opened_at)} — ${esc(sh.user_name || state.user.name)}</p></div></div>
+        <div class="kpi-row" style="margin:14px 0">
+          <div class="kpi"><span>الرصيد الافتتاحي</span><b>${fmt(sh.opening_cash_cents)} ج.م</b></div>
+          <div class="kpi"><span>مبيعات الوردية</span><b>${fmt(sh.sales_total)} ج.م</b><small>${sh.sales_count} فاتورة</small></div>
+          <div class="kpi"><span>داخل نقدي</span><b>${fmt(sh.cash_in)} ج.م</b></div>
+          <div class="kpi"><span>خارج نقدي</span><b>${fmt(sh.cash_out)} ج.م</b></div>
+          <div class="kpi"><span>المتوقع في الدرج</span><b>${fmt(sh.expected_cash_cents)} ج.م</b></div>
+        </div>
+        <label class="fld" style="max-width:260px"><span>النقدية الفعلية اللي عدّيتها (ج.م)</span>
+          <input class="input" id="shiftCounted" inputmode="decimal" dir="ltr" placeholder="0.00"></label>
+        <label class="fld" style="max-width:420px"><span>سبب الفرق (لو فيه فرق)</span>
+          <input class="input" id="shiftReason" placeholder="مثال: نقص ٥٠ جنيه في الدرج"></label>
+        <button class="pay-btn" id="shiftCloseBtn" style="margin-top:10px">إغلاق الوردية وتقريرها</button>
+        <div class="pay-err" id="shiftErr"></div>
+      </div>`;
+    }
+    const rows = (all.shifts || []).map((s) => `<div class="rtable-row" style="grid-template-columns:.6fr 1.1fr 1.2fr 1.2fr 1fr 1fr 1fr .8fr">
+      <span class="strong">#${s.id}</span><span>${esc(s.user_name || '')}</span><span class="n">${dtime(s.opened_at)}</span>
+      <span class="n">${s.closed_at ? dtime(s.closed_at) : '—'}</span>
+      <span class="n">${fmt(s.opening_cash_cents)}</span>
+      <span class="n">${s.expected_cash_cents === null ? '—' : fmt(s.expected_cash_cents)}</span>
+      <span class="n">${s.counted_cash_cents === null ? '—' : fmt(s.counted_cash_cents)}</span>
+      <span><span class="pill ${s.status === 'open' ? 'pill-on' : 'pill-off'}">${s.status === 'open' ? 'مفتوحة' : (s.difference_cents ? (s.difference_cents < 0 ? 'عجز' : 'زيادة') : 'مقفولة')}</span></span>
+    </div>`).join('');
+    $('#shiftPad').innerHTML = head + (isAdmin ? `<div class="panel" style="margin-top:14px">
+      <div class="mhead"><div><h3 style="margin:0">كل الورديات</h3><p class="pane-hint">${(all.shifts || []).length} وردية</p></div></div>
+      <div class="rtable-head" style="grid-template-columns:.6fr 1.1fr 1.2fr 1.2fr 1fr 1fr 1fr .8fr"><span>#</span><span>المستخدم</span><span>الفتح</span><span>الإغلاق</span><span>افتتاحي</span><span>متوقع</span><span>فعلي</span><span>الحالة</span></div>
+      ${rows || '<div class="empty-note">مفيش ورديات</div>'}</div>` : '');
+    const ob = $('#shiftOpenBtn');
+    if (ob) ob.onclick = async () => {
+      const cents = Math.round(Number($('#shiftOpen').value || 0) * 100);
+      const r = await api('shifts.open', { opening_cash_cents: cents });
+      if (!r.ok) { toast(r.error, true); return; }
+      toast('الوردية اتفتحت'); renderShifts();
+    };
+    const cb = $('#shiftCloseBtn');
+    if (cb) cb.onclick = async () => {
+      const raw = $('#shiftCounted').value;
+      if (raw === '') { $('#shiftErr').textContent = 'اكتب النقدية الفعلية'; return; }
+      const cents = Math.round(Number(raw) * 100);
+      const r = await api('shifts.close', { counted_cash_cents: cents, reason: $('#shiftReason').value });
+      if (!r.ok) { $('#shiftErr').textContent = r.error; return; }
+      shiftReportModal(r); renderShifts();
+    };
+  };
+
+  const shiftReportModal = (rep) => {
+    const s = rep.shift;
+    const diff = s.difference === null || s.difference === undefined ? null : s.difference;
+    openModal(`<div class="modal-head"><div><h3>تقرير الوردية #${s.id}</h3><p>${esc(s.user_name || '')} — ${dtime(s.opened_at)}</p></div><button class="icon-btn" data-close>×</button></div>
+      <div class="kpi-row">
+        <div class="kpi"><span>افتتاحي</span><b>${fmt(s.opening_cash_cents)}</b></div>
+        <div class="kpi"><span>داخل</span><b>${fmt(s.cash_in)}</b></div>
+        <div class="kpi"><span>خارج</span><b>${fmt(s.cash_out)}</b></div>
+        <div class="kpi"><span>المتوقع</span><b>${fmt(s.expected_cash_cents)}</b></div>
+        <div class="kpi"><span>الفعلي</span><b>${fmt(s.counted_cash_cents)}</b></div>
+        <div class="kpi"><span>الفرق</span><b style="color:${diff === 0 ? 'var(--accent)' : 'var(--danger)'}">${diff === null ? '—' : fmt(diff)}</b></div>
+      </div>
+      ${s.difference_reason ? `<p class="pane-hint">سبب الفرق: ${esc(s.difference_reason)}</p>` : ''}
+      <div class="panel" style="margin-top:10px">
+        <div class="rtable-head" style="grid-template-columns:.8fr 1.4fr 1fr 1fr"><span>النوع</span><span>البيان</span><span>الطريقة</span><span>المبلغ</span></div>
+        ${(rep.moves || []).map((m) => `<div class="rtable-row" style="grid-template-columns:.8fr 1.4fr 1fr 1fr"><span>${esc(KIND_LABEL[m.kind] || m.kind)}</span><span>${esc(m.note || '')}</span><span>${esc(m.method)}</span><span class="n">${fmt(m.amount_cents)}</span></div>`).join('') || '<div class="empty-note">مفيش حركات</div>'}
+      </div>
+      <div class="modal-actions"><button class="ghost-btn" data-close>إغلاق</button><button class="pay-btn" onclick="window.print()">طباعة</button></div>`);
+  };
+
+  const KIND_LABEL = { sale: 'بيع', collection: 'تحصيل', expense: 'مصروف', withdrawal: 'سحب', deposit: 'إيداع', opening: 'افتتاحي', purchase_payment: 'سداد مورد', refund: 'مرتجع' };
+
+  /* ---------- cashbox ---------- */
+  const renderCashbox = async () => {
+    const s = (await api('cashbox.summary', {})).summary;
+    const mv = await api('cashbox.movements', {});
+    $('#cashPad').innerHTML = `
+      <div class="kpi-row">
+        <div class="kpi"><span>رصيد افتتاحي</span><b>${fmt(s.opening_balance_cents)} ج.م</b></div>
+        <div class="kpi"><span>المقبوضات</span><b>${fmt(s.receipts_cents)} ج.م</b><small>كاش ${fmt(s.sales_cash_cents)} · كارت ${fmt(s.sales_card_cents)}</small></div>
+        <div class="kpi"><span>المدفوعات</span><b>${fmt(s.payments_cents)} ج.م</b><small>مصروفات ${fmt(s.expenses_cents)} · سحب ${fmt(s.withdrawals_cents)}</small></div>
+        <div class="kpi"><span>الرصيد المتوقع</span><b>${fmt(s.expected_cents)} ج.م</b></div>
+        <div class="kpi"><span>الرصيد الفعلي</span><b>${s.actual_cents === null ? '—' : fmt(s.actual_cents)} ج.م</b><small>${s.actual_cents === null ? 'من آخر وردية مقفولة' : 'وردية مفتوحة — متوقع'}</small></div>
+        <div class="kpi"><span>العجز / الزيادة</span><b style="color:${s.difference_cents ? 'var(--danger)' : 'var(--accent)'}">${s.difference_cents === null ? '—' : fmt(s.difference_cents)}</b></div>
+      </div>
+      <div class="mhead" style="margin-top:14px"><div><h3 style="margin:0">حركات الخزينة</h3><p class="pane-hint">${mv.movements.length} حركة — الأحدث الأول</p></div>
+        <div class="mhead-acts"><button class="ghost-btn" id="cbWithdraw">سحب نقدي</button><button class="pay-btn" id="cbDeposit" style="padding:8px 14px">إيداع نقدي</button></div></div>
+      <div class="panel">
+        <div class="rtable-head" style="grid-template-columns:.7fr 1.6fr 1.2fr .9fr 1fr 1fr"><span>النوع</span><span>البيان</span><span>المستخدم</span><span>الطريقة</span><span>المبلغ</span><span>الوقت</span></div>
+        ${mv.movements.map((m) => `<div class="rtable-row" style="grid-template-columns:.7fr 1.6fr 1.2fr .9fr 1fr 1fr">
+          <span>${esc(KIND_LABEL[m.kind] || m.kind)}</span><span>${esc(m.note || '')}</span><span>${esc(m.user_name || '')}</span>
+          <span>${esc(m.method)}</span><span class="n ${m.amount_cents < 0 ? 'neg' : ''}">${fmt(m.amount_cents)}</span><span class="n">${dtime(m.created_at)}</span></div>`).join('') || '<div class="empty-note">مفيش حركات</div>'}
+      </div>`;
+    $('#cbWithdraw').onclick = () => cashModal('withdrawal');
+    $('#cbDeposit').onclick = () => cashModal('deposit');
+  };
+
+  const cashModal = (kind) => {
+    const isW = kind === 'withdrawal';
+    openModal(`<div class="modal-head"><div><h3>${isW ? 'سحب نقدي من الخزينة' : 'إيداع نقدي في الخزينة'}</h3><p>${isW ? 'السحب بيتسجل كمصروف من الخزينة مع سببه' : 'الإيداع مش إيراد — بيتسجل كرأس مال أو تحويل'}</p></div><button class="icon-btn" data-close>×</button></div>
+      <label class="fld"><span>المبلغ (ج.م)</span><input class="input" id="cashAmt" inputmode="decimal" dir="ltr" placeholder="0.00"></label>
+      <label class="fld"><span>${isW ? 'سبب السحب (مطلوب)' : 'ملاحظة'}</span><input class="input" id="cashNote" placeholder="${isW ? 'مثال: مصاريف نقل بضاعة' : 'مثال: رأس مال إضافي'}"></label>
+      <div class="pay-err" id="cashErr"></div>
+      <div class="modal-actions"><button class="ghost-btn" data-close>رجوع</button><button class="pay-btn" id="cashSave">تأكيد</button></div>`);
+    $('#cashSave').onclick = async () => {
+      const r = await api(isW ? 'cashbox.withdraw' : 'cashbox.deposit', {
+        amount_cents: Math.round(Number($('#cashAmt').value || 0) * 100), note: $('#cashNote').value });
+      if (!r.ok) { $('#cashErr').textContent = r.error; return; }
+      closeModal(); renderCashbox(); toast(isW ? 'السحب اتسجل' : 'الإيداع اتسجل');
+    };
+  };
+
+  /* ---------- expenses ---------- */
+  const renderExpenses = async () => {
+    const cats = (await api('expense_categories.list')).categories;
+    const list = await api('expenses.list', {});
+    $('#expPad').innerHTML = `
+      <div class="mhead"><div><h3 style="margin:0">المصروفات</h3><p class="pane-hint">${list.expenses.length} مصروف — إجمالي ${fmt(list.total_cents)} ج.م</p></div>
+        <div class="mhead-acts"><button class="ghost-btn" id="expCats">تصنيفات المصروفات</button><button class="pay-btn" id="expNew" style="padding:8px 14px">مصروف جديد</button></div></div>
+      <div class="panel">
+        <div class="rtable-head" style="grid-template-columns:.7fr 1fr .9fr 1.5fr 1fr 1fr .7fr"><span>#</span><span>التصنيف</span><span>المبلغ</span><span>ملاحظة</span><span>الطريقة</span><span>التاريخ</span><span>إجراء</span></div>
+        ${list.expenses.map((e) => `<div class="rtable-row" style="grid-template-columns:.7fr 1fr .9fr 1.5fr 1fr 1fr .7fr">
+          <span class="n">${e.id}</span><span>${esc(e.category_name || '')}</span><span class="n strong">${fmt(e.amount_cents)}</span>
+          <span>${esc(e.note || '')}</span><span>${esc(e.method === 'cash' ? 'نقدي' : e.method === 'card' ? 'كارت' : 'محفظة')}</span>
+          <span class="n">${esc(e.spent_at || (e.created_at || '').slice(0, 10))}</span>
+          <span><button class="mini-btn" data-exp="${e.id}">تعديل</button></span></div>`).join('') || '<div class="empty-note">مفيش مصروفات</div>'}
+      </div>`;
+    $('#expNew').onclick = () => expenseModal(null, cats);
+    $('#expCats').onclick = () => categoriesModal(cats);
+    $$('[data-exp]').forEach((b) => { b.onclick = () => expenseModal(list.expenses.find((x) => String(x.id) === b.dataset.exp), cats); });
+  };
+
+  const expenseModal = (e, cats) => {
+    openModal(`<div class="modal-head"><div><h3>${e ? 'تعديل مصروف' : 'مصروف جديد'}</h3><p>المصروف النقدي بيتخصم من الخزينة ومن الوردية المفتوحة</p></div><button class="icon-btn" data-close>×</button></div>
+      <label class="fld"><span>التصنيف</span><select class="input" id="expCat">
+        ${cats.map((c) => `<option value="${c.id}"${e && e.category_id === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+      <label class="fld"><span>المبلغ (ج.م)</span><input class="input" id="expAmt" inputmode="decimal" dir="ltr" value="${e ? (e.amount_cents / 100).toFixed(2) : ''}"></label>
+      <label class="fld"><span>طريقة الدفع</span><select class="input" id="expMethod">
+        ${['cash', 'card', 'wallet'].map((m) => `<option value="${m}"${e && e.method === m ? ' selected' : ''}>${m === 'cash' ? 'نقدي' : m === 'card' ? 'كارت' : 'محفظة'}</option>`).join('')}</select></label>
+      <label class="fld"><span>التاريخ</span><input class="input" id="expDate" type="date" dir="ltr" value="${e ? (e.spent_at || '') : new Date().toISOString().slice(0, 10)}"></label>
+      <label class="fld"><span>ملاحظات</span><input class="input" id="expNote" value="${e ? esc(e.note || '') : ''}"></label>
+      <div class="pay-err" id="expErr"></div>
+      <div class="modal-actions"><button class="ghost-btn" data-close>رجوع</button><button class="pay-btn" id="expSave">حفظ</button></div>`);
+    $('#expSave').onclick = async () => {
+      const payload = { category_id: Number($('#expCat').value), amount_cents: Math.round(Number($('#expAmt').value || 0) * 100),
+        method: $('#expMethod').value, spent_at: $('#expDate').value, note: $('#expNote').value };
+      if (e) payload.id = e.id;
+      const r = await api(e ? 'expenses.update' : 'expenses.create', payload);
+      if (!r.ok) { $('#expErr').textContent = r.error; return; }
+      closeModal(); renderExpenses(); toast('المصروف اتحفظ');
+    };
+  };
+
+  const categoriesModal = (cats) => {
+    openModal(`<div class="modal-head"><div><h3>تصنيفات المصروفات</h3><p>التصنيف المستخدم في مصروفات مش بيتمسح</p></div><button class="icon-btn" data-close>×</button></div>
+      <div class="panel">
+        ${cats.map((c) => `<div class="rtable-row" style="grid-template-columns:1.6fr .7fr .7fr"><span>${esc(c.name)}</span><span class="n">${c.used}</span>
+          <span><button class="mini-btn" data-cdel="${c.id}"${c.used ? ' disabled' : ''}>حذف</button></span></div>`).join('')}
+      </div>
+      <label class="fld" style="margin-top:10px"><span>تصنيف جديد</span><input class="input" id="newCat" placeholder="مثال: حراسة"></label>
+      <div class="pay-err" id="catErr"></div>
+      <div class="modal-actions"><button class="ghost-btn" data-close>إغلاق</button><button class="pay-btn" id="catSave">إضافة</button></div>`);
+    $('#catSave').onclick = async () => {
+      const r = await api('expense_categories.save', { category: { name: $('#newCat').value } });
+      if (!r.ok) { $('#catErr').textContent = r.error; return; }
+      closeModal(); renderExpenses();
+    };
+    $$('[data-cdel]').forEach((b) => { b.onclick = async () => {
+      const r = await api('expense_categories.delete', { id: Number(b.dataset.cdel) });
+      if (!r.ok) { $('#catErr').textContent = r.error; return; }
+      closeModal(); renderExpenses();
+    }; });
+  };
+
+  /* ---------- reports centre ---------- */
+  const reportState = { key: 'sales', from: '', to: '', q: '' };
+  const renderReports = async () => {
+    const r = await api('reports.get', reportState);
+    const list = (r.list || []);
+    const rep = r.report;
+    const head = `<div class="mhead"><div><h3 style="margin:0">مركز التقارير</h3><p class="pane-hint">${list.length} تقرير — كل تقرير بمدى تاريخ وبحث وتفاصيل وتصدير</p></div></div>
+      <div class="rep-tabs">${list.map((x) => `<button class="rep-tab${x.key === reportState.key ? ' is-active' : ''}" data-rep="${x.key}">${esc(x.title)}</button>`).join('')}</div>
+      <div class="rep-bar">
+        <label class="fld"><span>من</span><input class="input" id="repFrom" type="date" dir="ltr" value="${reportState.from ? reportState.from.slice(0, 10) : ''}"></label>
+        <label class="fld"><span>إلى</span><input class="input" id="repTo" type="date" dir="ltr" value="${reportState.to ? reportState.to.slice(0, 10) : ''}"></label>
+        <label class="fld" style="flex:1"><span>بحث</span><input class="input" id="repQ" value="${esc(reportState.q)}" placeholder="اسم أو رقم"></label>
+        <button class="pay-btn" id="repRun" style="align-self:end;padding:9px 18px">تشغيل</button>
+        <button class="ghost-btn" id="repCsv" style="align-self:end">تصدير CSV</button>
+        <button class="ghost-btn" id="repPrint" style="align-self:end">طباعة</button>
+      </div>`;
+    const totals = rep ? Object.entries(rep.totals || {}).map(([k, v]) => `<span class="rep-total"><b>${esc(TOTAL_LABEL[k] || k)}</b> ${typeof v === 'number' && /cents$/.test(k) ? fmt(v) + ' ج.م' : v}</span>`).join('') : '';
+    const table = rep ? `<div class="panel" style="margin-top:12px">
+        <div class="rtable-head" style="grid-template-columns:repeat(${rep.columns.length},1fr)">${rep.columns.map((c) => `<span>${esc(c.t)}</span>`).join('')}</div>
+        ${rep.rows.map((row) => `<div class="rtable-row" style="grid-template-columns:repeat(${rep.columns.length},1fr)">${rep.columns.map((c) => {
+          const v = row[c.k];
+          const txt = c.money ? fmt(v) : c.qty ? qty(v) : (v === null || v === undefined || v === '' ? '—' : String(v));
+          return `<span class="${c.money || c.qty ? 'n' : ''}">${esc(txt)}</span>`;
+        }).join('')}</div>`).join('') || '<div class="empty-note">مفيش بيانات في الفترة دي</div>'}
+      </div>` : '<div class="empty-note">التقرير مش موجود</div>';
+    $('#repPad').innerHTML = head + `<div class="rep-totals">${totals}</div>` + table;
+    $$('[data-rep]').forEach((b) => { b.onclick = () => { reportState.key = b.dataset.rep; renderReports(); }; });
+    $('#repRun').onclick = () => {
+      reportState.from = $('#repFrom').value; reportState.to = $('#repTo').value ? $('#repTo').value + 'T23:59:59' : '';
+      reportState.q = $('#repQ').value; renderReports();
+    };
+    $('#repCsv').onclick = () => {
+      if (!rep) return;
+      const lines = [rep.columns.map((c) => csvCell(c.t)).join(',')];
+      rep.rows.forEach((row) => lines.push(rep.columns.map((c) => csvCell(row[c.k])).join(',')));
+      const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'report-' + rep.key + '.csv';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    };
+    $('#repPrint').onclick = () => window.print();
+  };
+  const TOTAL_LABEL = { count: 'عدد', total_cents: 'الإجمالي', discount_cents: 'خصم', cash_cents: 'نقدي', card_cents: 'كارت', credit_cents: 'آجل',
+    cancelled: 'ملغية', sales_cents: 'مبيعات', cost_cents: 'تكلفة', returns_cents: 'مرتجعات', gross_profit_cents: 'ربح إجمالي',
+    expenses_cents: 'مصروفات', net_profit_cents: 'صافي الربح', invoices: 'فواتير', paid_cents: 'مدفوع', supplier_payments_cents: 'سداد موردين',
+    items: 'أصناف', stock_cost_cents: 'قيمة المخزون (تكلفة)', stock_retail_cents: 'قيمة المخزون (بيع)', low: 'قارب على النفاد', out: 'نفد',
+    products: 'أصناف', revenue_cents: 'إيراد', profit_cents: 'ربح', customers: 'عملاء', balance_cents: 'مديونية', over_limit: 'تجاوزوا الحد',
+    suppliers: 'موردون', categories: 'تصنيفات', amount_cents: 'الإجمالي', collections_cents: 'تحصيلات', shifts: 'ورديات', open: 'مفتوحة',
+    shortage_cents: 'عجز', overage_cents: 'زيادة' };
+
+  /* ---------- audit ---------- */
+  const auditState = { from: '', to: '', q: '' };
+  const renderAudit = async () => {
+    const r = await api('audit.list', auditState);
+    const ACTION_LABEL2 = { 'invoice.create': 'فاتورة', 'invoice.cancel': 'إلغاء فاتورة', 'discount.override': 'موافقة خصم',
+      'credit.override': 'موافقة آجل', 'product.save': 'تعديل منتج', 'product.create': 'إضافة منتج', 'product.setActive': 'تعطيل منتج',
+      'stock.adjust': 'تعديل مخزون', 'stocktake.create': 'جرد', 'expense.create': 'إضافة مصروف', 'expense.update': 'تعديل مصروف',
+      'expense_category.create': 'تصنيف مصروف', 'expense_category.update': 'تعديل تصنيف', 'expense_category.delete': 'حذف تصنيف',
+      'customer.payment': 'تحصيل من عميل', 'shift.open': 'فتح وردية', 'shift.close': 'إغلاق وردية',
+      'cash.withdraw': 'سحب من الخزينة', 'cash.deposit': 'إيداع في الخزينة', 'settings.update': 'تعديل إعدادات',
+      'purchase.create': 'فاتورة شراء', 'supplier.pay': 'سداد مورد', 'sale_return.create': 'مرتجع بيع', 'purchase.return': 'مرتجع شراء' };
+    $('#audPad').innerHTML = `
+      <div class="mhead"><div><h3 style="margin:0">سجل التدقيق</h3><p class="pane-hint">${r.rows.length} سجل — السجل للقراءة فقط، مفيش تعديل ولا حذف من الشاشة</p></div></div>
+      <div class="rep-bar">
+        <label class="fld"><span>من</span><input class="input" id="audFrom" type="date" dir="ltr" value="${auditState.from ? auditState.from.slice(0, 10) : ''}"></label>
+        <label class="fld"><span>إلى</span><input class="input" id="audTo" type="date" dir="ltr" value="${auditState.to ? auditState.to.slice(0, 10) : ''}"></label>
+        <label class="fld" style="flex:1"><span>بحث</span><input class="input" id="audQ" value="${esc(auditState.q)}" placeholder="مستخدم أو نوع عملية"></label>
+        <button class="pay-btn" id="audRun" style="align-self:end;padding:9px 18px">تشغيل</button>
+      </div>
+      <div class="panel" style="margin-top:12px">
+        <div class="rtable-head" style="grid-template-columns:.6fr 1fr 1.1fr 1.6fr 1fr"><span>#</span><span>المستخدم</span><span>العملية</span><span>التفاصيل</span><span>الوقت</span></div>
+        ${r.rows.map((a) => `<div class="rtable-row" style="grid-template-columns:.6fr 1fr 1.1fr 1.6fr 1fr">
+          <span class="n">${a.id}</span><span>${esc(a.user_name || '—')}</span><span>${esc(ACTION_LABEL2[a.action] || a.action)}</span>
+          <span class="audit-details">${esc(parseMaybe(a.details))}</span><span class="n">${dtime(a.created_at)}</span></div>`).join('') || '<div class="empty-note">مفيش سجلات</div>'}
+      </div>`;
+    $('#audRun').onclick = () => {
+      auditState.from = $('#audFrom').value; auditState.to = $('#audTo').value ? $('#audTo').value + 'T23:59:59' : '';
+      auditState.q = $('#audQ').value; renderAudit();
+    };
+  };
+
+  /* ---------- collections (cashier + admin) ---------- */
+  const collectModal = () => {
+    openModal(`<div class="modal-head"><div><h3>سداد عميل</h3><p>التحصيل بيقلل مديونية العميل وبيتسجل في الخزينة</p></div><button class="icon-btn" data-close>×</button></div>
+      <label class="fld"><span>العميل</span><select class="input" id="colCust">
+        <option value="">— اختار عميل —</option>
+        ${state.customers.map((c) => `<option value="${c.id}">${esc(c.name)} — مستحق ${money(c.balance_cents)}</option>`).join('')}</select></label>
+      <label class="fld"><span>المبلغ (ج.م)</span><input class="input" id="colAmt" inputmode="decimal" dir="ltr" placeholder="0.00"></label>
+      <label class="fld"><span>طريقة الدفع</span><select class="input" id="colMethod"><option value="cash">نقدي</option><option value="card">كارت</option><option value="wallet">محفظة</option></select></label>
+      <label class="fld"><span>ملاحظة</span><input class="input" id="colNote" placeholder="دفعة تحت الحساب"></label>
+      <div class="pay-err" id="colErr"></div>
+      <div class="modal-actions"><button class="ghost-btn" data-close>رجوع</button><button class="pay-btn" id="colSave">تحصيل وإيصال</button></div>`);
+    $('#colSave').onclick = async () => {
+      const r = await api('customers.pay', { customer_id: Number($('#colCust').value), amount_cents: Math.round(Number($('#colAmt').value || 0) * 100),
+        method: $('#colMethod').value, note: $('#colNote').value });
+      if (!r.ok) { $('#colErr').textContent = r.error; return; }
+      closeModal();
+      const p = r.payment;
+      openModal(`<div class="modal-head"><div><h3>إيصال تحصيل ${esc(p.number)}</h3><p>${esc(p.customer_name)} — ${dtime(p.created_at)}</p></div><button class="icon-btn" data-close>×</button></div>
+        <div class="receipt-lite">
+          <div class="rl-row"><span>المبلغ المحصل</span><b>${fmt(p.amount_cents)} ج.م</b></div>
+          <div class="rl-row"><span>طريقة الدفع</span><b>${esc(p.method === 'cash' ? 'نقدي' : p.method === 'card' ? 'كارت' : 'محفظة')}</b></div>
+          <div class="rl-row"><span>المتبقي على العميل</span><b>${fmt(r.balance_cents)} ج.م</b></div>
+          <div class="rl-row"><span>الكاشير</span><b>${esc(p.user_name || '')}</b></div>
+          ${p.note ? `<div class="rl-row"><span>ملاحظة</span><b>${esc(p.note)}</b></div>` : ''}
+        </div>
+        <div class="modal-actions"><button class="ghost-btn" data-close>إغلاق</button><button class="pay-btn" onclick="window.print()">طباعة الإيصال</button></div>`);
+      reloadData().then(() => { if (state.view === 'customers') renderCustomers(); });
+    };
   };
 
   /* ---------- bind ---------- */
