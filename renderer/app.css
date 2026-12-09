@@ -981,3 +981,22 @@ input[inputmode="decimal"],input[inputmode="numeric"],input[type="number"]{direc
 .rep-bar .fld{flex:0 0 auto}
 .rep-bar .fld[style*="flex:1"]{flex:1 1 200px}
 .rtable-row span{unicode-bidi:plaintext}
+.ex-h{margin:14px 0 6px;font-size:13px;font-weight:600;color:var(--ink-2)}
+.ex-add{display:grid;grid-template-columns:1fr 100px auto;gap:8px}
+.ex-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+
+/* ===== 80 mm thermal receipt ===== */
+@media print{
+  html,body{height:auto!important;overflow:visible!important;background:#fff!important}
+  .app{display:block!important;height:auto!important;overflow:visible!important}
+  .main,.views,.views .view.is-active{display:block!important;overflow:visible!important;height:auto!important;position:static!important}
+  .rail,.topbar,.ticket,.rc-tools,.toast-layer,#modalLayer{display:none!important}
+  .receipt-paper{width:72mm!important;max-width:72mm;margin:0 auto!important;padding:3mm 2mm 6mm!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:#fff!important;color:#000!important;font-size:10.5pt;line-height:1.35}
+  .receipt-paper *{color:#000!important}
+  .receipt-paper .rc-shop h4{font-size:13pt}
+  .receipt-paper .rc-shop p{font-size:9pt}
+  .receipt-paper .rc-item-sub{font-size:9pt}
+  .receipt-paper .rc-grand b{font-size:14pt}
+  .receipt-pad,.view.is-active .receipt-pad{padding:0!important;display:block!important}
+  .install-bar,.backup-banner,.toast{display:none!important}
+}

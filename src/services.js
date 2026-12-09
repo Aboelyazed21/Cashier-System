@@ -568,6 +568,7 @@ function commitSaleReturn(db, { invoice_id, lines, refund_method, reason }, user
   }
   const method = ['cash', 'card', 'credit'].includes(refund_method) ? refund_method : 'cash';
   const ts = now();
+  let done = null;
   db.transaction(() => {
     const number = nextNumber(db, 'sale_returns', 'SRT-');
     const rid = db.prepare(`INSERT INTO sale_returns (number, invoice_id, customer_id, total_cents, refund_method, reason, user_id, created_at)
@@ -590,8 +591,9 @@ function commitSaleReturn(db, { invoice_id, lines, refund_method, reason }, user
     else db.prepare(`INSERT INTO cashbox_movements (kind, method, amount_cents, ref_type, ref_id, note, user_id, created_at)
       VALUES ('refund',?,?, 'sale_return', ?, ?, ?, ?)`).run(method, -total, invoice_id, 'مرتجع بيع ' + number, user.id, ts);
     audit(db, user, 'sale.return', 'invoice', invoice_id, { number, total, method, reason: String(reason).trim() });
+    done = { number, total };
   })();
-  return { ok: true };
+  return { ok: true, number: done.number, total_cents: done.total };
 }
 
 const listSaleReturns = (db) => db.prepare(`SELECT r.*, i.number AS invoice_number, c.name AS customer_name, u.name AS user_name
@@ -646,3 +648,152 @@ module.exports.listSaleReturns = listSaleReturns;
 module.exports.listPurchaseReturns = listPurchaseReturns;
 module.exports.commitStocktake = commitStocktake;
 module.exports.listStocktakes = listStocktakes;
+
+
+/* ---------------- exchange: a sale return and a new sale in ONE transaction ---------------- */
+function commitExchange(db, p, user) {
+  const fail = (r) => Object.assign(new Error(r.error || 'مشكلة في الاستبدال'), { biz: r });
+  let out = null;
+  try {
+    db.transaction(() => {
+      const orig = getInvoice(db, p.invoice_id);
+      if (!orig) throw fail({ error: 'الفاتورة غير موجودة' });
+      if (!(p.new_items || []).some((i) => i.qty_milli > 0)) throw fail({ error: 'اختار المنتج الجديد للاستبدال' });
+      const ret = commitSaleReturn(db, { invoice_id: p.invoice_id, lines: p.lines, refund_method: p.refund_method || 'cash', reason: p.reason }, user);
+      if (!ret.ok) throw fail(ret);
+      const sale = commitInvoice(db, {
+        items: p.new_items, price_level: p.price_level, discount_cents: 0, payment: p.payment || { method: 'cash' },
+        customer_id: p.customer_id || orig.customer_id || null, approver_password: p.approver_password,
+        credit_approver_password: p.credit_approver_password, client_token: p.client_token || null,
+      }, user);
+      if (!sale.ok) throw fail(sale);
+      audit(db, user, 'exchange.create', 'invoice', sale.invoice.id, {
+        original_invoice: orig.number, return_number: ret.number, returned_cents: ret.total_cents, new_invoice: sale.invoice.number,
+        new_total_cents: sale.invoice.total_cents, net_cents: sale.invoice.total_cents - ret.total_cents, reason: String(p.reason || '').trim(),
+      });
+      out = { ok: true, invoice: sale.invoice, return_number: ret.number, returned_cents: ret.total_cents, net_cents: sale.invoice.total_cents - ret.total_cents };
+    })();
+  } catch (e) {
+    if (e.biz) return e.biz;
+    throw e;
+  }
+  return out;
+}
+
+/* ---------------- Excel / CSV product import (also used for opening stock) ---------------- */
+const HDR = {
+  sku: ['sku', 'الكود', 'كود', 'كود sku'], barcode: ['barcode', 'الباركود', 'باركود'], custom_barcode: ['الباركود الداخلي', 'باركود داخلي', 'custom barcode'],
+  name: ['name', 'الاسم', 'اسم المنتج', 'المنتج'], category: ['category', 'التصنيف'], subcategory: ['subcategory', 'التصنيف الفرعي'],
+  unit: ['unit', 'الوحدة', 'وحدة القياس'], brand: ['brand', 'العلامة التجارية', 'الماركة'],
+  purchase: ['purchase price', 'purchase', 'سعر الشراء'], retail: ['retail price', 'retail', 'سعر القطاعي', 'القطاعي'],
+  half: ['half wholesale price', 'half wholesale', 'سعر نصف الجملة', 'نصف الجملة'], whole: ['wholesale price', 'wholesale', 'سعر الجملة', 'الجملة'],
+  min: ['minimum stock', 'min stock', 'الحد الأدنى'], location: ['storage location', 'location', 'مكان التخزين'],
+  qty: ['opening quantity', 'opening qty', 'qty', 'الكمية الافتتاحية', 'الرصيد الافتتاحي', 'الكمية'], cost: ['unit cost', 'cost', 'تكلفة الوحدة'],
+};
+const IMPORT_COLUMNS = ['SKU', 'الباركود', 'الاسم', 'التصنيف', 'التصنيف الفرعي', 'الوحدة', 'العلامة التجارية', 'سعر الشراء', 'سعر القطاعي', 'سعر نصف الجملة', 'سعر الجملة', 'الحد الأدنى', 'مكان التخزين', 'الكمية الافتتاحية', 'تكلفة الوحدة'];
+const norm = (h) => String(h || '').trim().toLowerCase().replace(/\s+/g, ' ');
+const num = (v) => {
+  if (v === null || v === undefined || String(v).trim() === '') return { v: 0, empty: true };
+  const n = Number(String(v).replace(/[,٬\s]/g, '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫', '.'));
+  return Number.isFinite(n) && n >= 0 ? { v: n } : { bad: true };
+};
+
+function importProducts(db, { rows, mode, dry }, user) {
+  if (!Array.isArray(rows) || !rows.length) return { ok: false, error: 'الملف فاضي' };
+  if (rows.length > 5000) return { ok: false, error: 'الملف أكبر من ٥٠٠٠ صف، قسّمه' };
+  const errors = [];
+  const E = (i, m) => errors.push({ row: i + 2, error: m });
+  const units = Object.fromEntries(db.prepare('SELECT id, name FROM units WHERE is_active=1').all().map((u) => [u.name.trim(), u.id]));
+  const cats = db.prepare('SELECT id, name, parent_id FROM categories').all();
+  const newCats = new Set();
+  const seen = new Set();
+  const plan = [];
+  rows.forEach((raw, i) => {
+    const r = {};
+    for (const [k, v] of Object.entries(raw)) {
+      const key = Object.keys(HDR).find((f) => HDR[f].includes(norm(k)));
+      if (key) r[key] = typeof v === 'string' ? v.trim() : v;
+    }
+    if (!Object.values(r).some((v) => v !== '' && v !== null && v !== undefined)) return; // blank line
+    const sku = String(r.sku || '').trim();
+    const name = String(r.name || '').trim();
+    if (!sku) return E(i, 'كود SKU ناقص');
+    if (!name) return E(i, 'اسم المنتج ناقص');
+    if (seen.has(sku.toLowerCase())) return E(i, 'كود SKU مكرر جوه الملف: ' + sku);
+    seen.add(sku.toLowerCase());
+    const unitName = String(r.unit || '').trim();
+    if (!units[unitName]) return E(i, `وحدة القياس "${unitName}" مش معروفة (المتاح: ${Object.keys(units).join('، ')})`);
+    const P = {};
+    for (const [f, label] of [['purchase', 'سعر الشراء'], ['retail', 'سعر القطاعي'], ['half', 'سعر نصف الجملة'], ['whole', 'سعر الجملة'], ['min', 'الحد الأدنى'], ['qty', 'الكمية الافتتاحية'], ['cost', 'تكلفة الوحدة']]) {
+      P[f] = num(r[f]);
+      if (P[f].bad) return E(i, `${label} لازم يكون رقم موجب`);
+    }
+    let catId = null, subId = null;
+    const cn = String(r.category || '').trim();
+    const sn = String(r.subcategory || '').trim();
+    if (cn) {
+      const c = cats.find((x) => !x.parent_id && x.name === cn);
+      if (c) catId = c.id; else newCats.add(cn);
+      if (sn) {
+        const s = c && cats.find((x) => x.parent_id === c.id && x.name === sn);
+        if (s) subId = s.id; else newCats.add(cn + ' / ' + sn);
+      }
+    } else if (sn) return E(i, 'التصنيف الفرعي من غير تصنيف رئيسي');
+    const existing = db.prepare('SELECT id FROM products WHERE lower(sku)=lower(?)').get(sku);
+    const bc = String(r.barcode || '').trim() || null;
+    if (bc) {
+      const d = db.prepare('SELECT id, sku FROM products WHERE (barcode=? OR custom_barcode=?) AND id IS NOT ?').get(bc, bc, existing ? existing.id : null);
+      if (d) return E(i, `الباركود ${bc} مستخدم في المنتج ${d.sku}`);
+    }
+    if (existing && mode !== 'update') { plan.push({ skip: true, sku }); return; }
+    plan.push({ existingId: existing ? existing.id : null, sku, name, barcode: bc, cn, sn, catId, subId, unitId: units[unitName], brand: r.brand || null,
+      purchase: Math.round(P.purchase.v * 100), retail: Math.round(P.retail.v * 100), half: Math.round(P.half.v * 100), whole: Math.round(P.whole.v * 100),
+      min: Math.round(P.min.v * 1000), loc: r.location || null, qty: Math.round(P.qty.v * 1000), cost: P.cost.empty ? null : Math.round(P.cost.v * 100),
+      emp: { purchase: !!P.purchase.empty, retail: !!P.retail.empty, half: !!P.half.empty, whole: !!P.whole.empty, min: !!P.min.empty } });
+  });
+  if (errors.length) return { ok: false, error: `فيه ${errors.length} صف فيه مشكلة، ومفيش حاجة اتستوردت`, errors: errors.slice(0, 100), error_count: errors.length };
+  const summary = { create: plan.filter((p) => !p.skip && !p.existingId).length, update: plan.filter((p) => p.existingId).length, skip: plan.filter((p) => p.skip).length,
+    new_categories: Array.from(newCats), opening_value_cents: plan.filter((p) => !p.skip && !p.existingId).reduce((s, p) => s + Math.round(p.qty * (p.cost === null ? p.purchase : p.cost) / 1000), 0) };
+  if (dry) return { ok: true, dry: true, ...summary };
+
+  let failure = null;
+  try { db.transaction(() => {
+    const ts = now();
+    for (const p of plan) {
+      if (p.skip) continue;
+      let catId = p.catId, subId = p.subId;
+      if (p.cn && !catId) {
+        const ex = db.prepare('SELECT id FROM categories WHERE name=? AND parent_id IS NULL').get(p.cn);
+        catId = ex ? ex.id : db.prepare('INSERT INTO categories (name, parent_id, created_at) VALUES (?,NULL,?)').run(p.cn, ts).lastInsertRowid;
+      }
+      if (p.sn && !subId) {
+        const ex = db.prepare('SELECT id FROM categories WHERE name=? AND parent_id=?').get(p.sn, catId);
+        subId = ex ? ex.id : db.prepare('INSERT INTO categories (name, parent_id, created_at) VALUES (?,?,?)').run(p.sn, catId, ts).lastInsertRowid;
+      }
+      const base = p.existingId ? db.prepare('SELECT * FROM products WHERE id=?').get(p.existingId) : {};
+      const keep = (blank, mine, theirs) => (p.existingId && blank ? theirs : mine);
+      const res = saveProduct(db, { ...base, id: p.existingId || undefined, sku: p.sku, barcode: keep(!p.barcode, p.barcode, base.barcode), name: p.name,
+        category_id: keep(!p.cn && !catId, catId, base.category_id), subcategory_id: keep(!p.sn && !subId, subId, base.subcategory_id),
+        brand: keep(!p.brand, p.brand, base.brand), unit_id: p.unitId,
+        purchase_price_cents: keep(p.emp.purchase, p.purchase, base.purchase_price_cents), retail_price_cents: keep(p.emp.retail, p.retail, base.retail_price_cents),
+        half_wholesale_cents: keep(p.emp.half, p.half, base.half_wholesale_cents), wholesale_cents: keep(p.emp.whole, p.whole, base.wholesale_cents),
+        min_stock_milli: keep(p.emp.min, p.min, base.min_stock_milli), storage_location: keep(!p.loc, p.loc, base.storage_location), is_active: true }, user);
+      if (!res.ok) { failure = { ok: false, error: `${p.sku}: ${res.error}` }; throw new Error('rollback'); }
+      const id = p.existingId || res.id;
+      if (!p.existingId) {
+        const unitCost = p.cost === null ? p.purchase : p.cost;
+        db.prepare('UPDATE products SET cost_cents=? WHERE id=?').run(unitCost, id);
+        if (p.qty > 0) {
+          db.prepare('INSERT OR IGNORE INTO stock (product_id, warehouse_id, qty_milli) VALUES (?,1,0)').run(id);
+          db.prepare('UPDATE stock SET qty_milli = qty_milli + ? WHERE product_id=? AND warehouse_id=1').run(p.qty, id);
+          db.prepare(`INSERT INTO stock_movements (product_id, warehouse_id, kind, qty_milli, unit_cost_cents, ref_type, ref_id, note, user_id, created_at)
+            VALUES (?,1,'opening',?,?, 'import', NULL, 'رصيد افتتاحي من Excel', ?, ?)`).run(id, p.qty, unitCost, user.id, ts);
+        }
+      }
+    }
+    audit(db, user, 'products.import', 'product', null, { created: summary.create, updated: summary.update, skipped: summary.skip, opening_value_cents: summary.opening_value_cents, mode: mode || 'skip' });
+  })(); } catch (e) { if (!failure) throw e; }
+  if (failure) return failure;
+  return { ok: true, dry: false, ...summary };
+}
+Object.assign(module.exports, { commitExchange, importProducts, IMPORT_COLUMNS });

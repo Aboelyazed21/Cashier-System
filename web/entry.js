@@ -19,6 +19,7 @@ async function boot() {
   const { build } = require('../src/handlers');
   dispatch = build(db, {});
   if (!state.initial) await persist(); // first run: save the seeded database right away
+  try { await autoSnapshot('startup', false); } catch (e) { console.warn('auto backup', e); }
   try { if (navigator.storage && navigator.storage.persist) window.__persisted = await navigator.storage.persist(); } catch (e) { /* ignore */ }
 }
 
@@ -28,6 +29,45 @@ async function persist() {
   await idb.put('sqlite', bytes);
   state.dirty = false;
 }
+
+/* ---------- automatic backup ----------
+   Runs while the app is open: at start-up when the last automatic copy is older than ~20 hours,
+   and every time a shift is closed. Keeps the last 7 copies inside the browser, and also writes a
+   file into a folder the manager chose (Chrome / Edge). It cannot run while the browser is closed. */
+const AUTO_KEEP = 7; const FOLDER_KEEP = 14;
+const pad = (n) => String(n).padStart(2, '0');
+const nameStamp = (d) => d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+async function dirHandle() { try { return window.__mockDir || await idb.get('backup_dir'); } catch (e) { return null; } }
+async function writeToFolder(bytes, fname) {
+  const h = await dirHandle();
+  if (!h) return { folder: false };
+  let perm = 'prompt';
+  try { perm = await h.queryPermission({ mode: 'readwrite' }); } catch (e) { /* ignore */ }
+  if (perm !== 'granted') { window.__needDirPerm = true; return { folder: true, written: false }; }
+  const fh = await h.getFileHandle(fname, { create: true });
+  const w = await fh.createWritable(); await w.write(bytes); await w.close();
+  const mine = []; for await (const [n] of h.entries()) if (/^minibra-auto-.*\.sqlite$/.test(n)) mine.push(n);
+  mine.sort(); while (mine.length > FOLDER_KEEP) { try { await h.removeEntry(mine.shift()); } catch (e) { break; } }
+  window.__needDirPerm = false;
+  return { folder: true, written: true };
+}
+async function autoSnapshot(reason, force) {
+  const last = Number(localStorage.getItem('last_auto_ts') || 0);
+  if (!force && Date.now() - last < 20 * 3600e3) return null;
+  const bytes = state.db.export(); state.db.exec('PRAGMA foreign_keys = ON');
+  const d = new Date();
+  const key = 'auto_' + nameStamp(d);
+  await idb.put(key, { at: d.toISOString(), reason, bytes });
+  const keys = (JSON.parse(localStorage.getItem('auto_keys') || '[]')).filter((k) => k !== key).concat(key);
+  while (keys.length > AUTO_KEEP) { await idb.del(keys.shift()); }
+  localStorage.setItem('auto_keys', JSON.stringify(keys));
+  localStorage.setItem('last_auto_ts', String(Date.now()));
+  localStorage.setItem('last_auto_at', d.toISOString());
+  let folder = { folder: false };
+  try { folder = await writeToFolder(bytes, 'minibra-auto-' + nameStamp(d) + '.sqlite'); } catch (e) { folder = { folder: true, written: false, error: e.message }; }
+  return { key, ...folder };
+}
+window.__autoSnapshot = autoSnapshot;
 
 const IMG_MAX = 1.5 * 1024 * 1024;
 
@@ -43,6 +83,7 @@ async function call(channel, payload) {
   if (channel === 'images.remove') return { ok: true };
   const out = await dispatch(channel, payload);
   if (state.dirty) await persist();
+  if (channel === 'shifts.close' && out && out.ok) { try { await autoSnapshot('shift-close', true); } catch (e) { console.warn('auto backup', e); } }
   return out;
 }
 
@@ -83,12 +124,47 @@ window.webBackup = {
     await idb.put('sqlite', bytes);
     return { ok: true };
   },
+  async listAuto() {
+    const keys = JSON.parse(localStorage.getItem('auto_keys') || '[]');
+    const out = [];
+    for (const k of keys) { const v = await idb.get(k); if (v) out.push({ key: k, at: v.at, reason: v.reason, size: v.bytes.length }); }
+    return out.reverse();
+  },
+  async restoreAuto(key) {
+    const v = await idb.get(key);
+    if (!v) return { ok: false, error: 'النسخة مش موجودة' };
+    const cur = state.db.export(); state.db.exec('PRAGMA foreign_keys = ON');
+    await idb.put('sqlite_before_import', cur);
+    await idb.put('sqlite', v.bytes);
+    return { ok: true };
+  },
+  async chooseFolder() {
+    if (!window.showDirectoryPicker) return { ok: false, error: 'المتصفح ده مش بيدعم اختيار مجلد (استخدم Chrome أو Edge على الكمبيوتر)' };
+    try {
+      const h = await window.showDirectoryPicker({ mode: 'readwrite' });
+      await idb.put('backup_dir', h);
+      localStorage.setItem('backup_dir_name', h.name);
+      const r = await autoSnapshot('folder-chosen', true);
+      return { ok: true, name: h.name, wrote: !!(r && r.written) };
+    } catch (e) { return { ok: false, error: e.name === 'AbortError' ? 'اتلغى' : e.message }; }
+  },
+  async allowFolder() {
+    const h = await dirHandle(); if (!h) return { ok: false };
+    const p = await h.requestPermission({ mode: 'readwrite' });
+    if (p === 'granted') { await autoSnapshot('folder-allowed', true); return { ok: true }; }
+    return { ok: false, error: 'المتصفح رفض الإذن' };
+  },
   async info() {
     let est = null; try { est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null; } catch (e) { /* ignore */ }
     let persisted = null; try { persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : null; } catch (e) { /* ignore */ }
-    return { lastBackup: localStorage.getItem('last_backup_at'), persisted, usage: est && est.usage, quota: est && est.quota };
+    return { lastBackup: localStorage.getItem('last_backup_at'), lastAuto: localStorage.getItem('last_auto_at'), folder: localStorage.getItem('backup_dir_name'), needPerm: !!window.__needDirPerm, canFolder: !!window.showDirectoryPicker, persisted, usage: est && est.usage, quota: est && est.quota };
   },
 };
 
 ready = boot();
 ready.catch((e) => { window.__bootError = e; console.error(e); });
+
+/* ---------- Excel (library loads only when first used) ---------- */
+let xlP = null;
+const xl = () => xlP || (xlP = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'excel.js'; s.onload = () => res(window.__xlsx); s.onerror = () => rej(new Error('تعذر تحميل مكتبة Excel')); document.head.appendChild(s); }));
+window.webExcel = { parse: async (f) => (await xl()).parse(f), download: async (n, s) => (await xl()).download(n, s) };

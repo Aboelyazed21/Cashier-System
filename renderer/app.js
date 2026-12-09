@@ -109,7 +109,7 @@
 
   const setView = (v) => {
     if (!canSee(v)) { toast('الشاشة دي لمدير المحل بس', true); return; }
-    state.view = v;
+    state.view = v; if (typeof setPageSize === 'function' && v !== 'receipt') setPageSize(false);
     $$('.view').forEach((s) => s.classList.toggle('is-active', s.id === 'view-' + v));
     $$('.rail-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.view === v));
     const t = TITLES[v] || ['', ''];
@@ -359,7 +359,14 @@
   };
 
   /* ---------- receipt ---------- */
+  const setPageSize = (on) => {
+    let st = document.getElementById('rcPage');
+    if (!on) { if (st) st.remove(); return; }
+    if (!st) { st = document.createElement('style'); st.id = 'rcPage'; document.head.appendChild(st); }
+    st.textContent = '@page{size:80mm 297mm;margin:0}';
+  };
   const showReceipt = (inv) => {
+    setPageSize(true);
     const shop = state.settings;
     $('#receiptPad').innerHTML = `
       <div class="rc-tools"><button class="ghost-btn" id="printBtn">طباعة</button><button class="ghost-btn" id="backBtn">رجوع للكاشير</button></div>
@@ -422,7 +429,7 @@
     const list = await api('invoices.list', {});
     $('#invPad').innerHTML = `
       <div class="mhead"><div><p>${list.length} فاتورة — آخر ٢٠٠</p></div>
-        <div class="mhead-acts"><button class="ghost-btn" data-goto="cashier">فاتورة جديدة</button></div></div>
+        <div class="mhead-acts">${window.webExcel && state.user && state.user.role === 'admin' ? '<button class="ghost-btn" id="invExport">تصدير Excel</button>' : ''}<button class="ghost-btn" data-goto="cashier">فاتورة جديدة</button></div></div>
       <div class="panel">
         <div class="rtable-head" style="grid-template-columns:.9fr 1fr 1.4fr 1fr 1fr 1fr .9fr"><span>الفاتورة</span><span>التاريخ</span><span>العميل</span><span>الإجمالي</span><span>الدفع</span><span>الحالة</span><span>إجراء</span></div>
         ${list.map((i) => `<div class="rtable-row" style="grid-template-columns:.9fr 1fr 1.4fr 1fr 1fr 1fr .9fr">
@@ -442,7 +449,7 @@
     const list = await api('products.list', prodFilters);
     $('#prodPad').innerHTML = `
       <div class="mhead"><div><p>${list.length} منتج — SKU والباركود فريدين، والتعديل بيتسجل في سجل التدقيق</p></div>
-        <div class="mhead-acts">${state.user && state.user.role === 'admin' ? '<button class="ghost-btn" id="newProduct">+ منتج جديد</button>' : ''}</div></div>
+        <div class="mhead-acts">${state.user && state.user.role === 'admin' ? (window.webExcel ? '<button class="ghost-btn" id="prodTemplate">نموذج Excel</button><button class="ghost-btn" id="prodImport">استيراد Excel</button><button class="ghost-btn" id="prodExport">تصدير Excel</button><input type="file" id="prodFile" accept=".xlsx,.xls,.csv" hidden>' : '') + '<button class="ghost-btn" id="newProduct">+ منتج جديد</button>' : ''}</div></div>
       <div class="filter-row">
         <input class="input" id="fq" placeholder="بحث بالاسم أو SKU أو الباركود" value="${esc(prodFilters.q)}">
         <select class="input" id="fcat"><option value="">كل الأصناف</option>
@@ -598,7 +605,7 @@
     state.customers = list;
     $('#custPad').innerHTML = `
       <div class="mhead"><div><p>${list.length} عميل — حد ائتماني ورصيد مديونية لكل عميل</p></div>
-        <div class="mhead-acts"><button class="ghost-btn" id="newCol">سداد عميل</button><button class="ghost-btn" id="newCust">+ عميل جديد</button></div></div>
+        <div class="mhead-acts">${window.webExcel ? '<button class="ghost-btn" id="custExport">تصدير Excel</button>' : ''}<button class="ghost-btn" id="newCol">سداد عميل</button><button class="ghost-btn" id="newCust">+ عميل جديد</button></div></div>
       <div class="panel">
         <div class="rtable-head" style="grid-template-columns:1.6fr 1fr 1fr 1fr 1fr .8fr"><span>العميل</span><span>التليفون</span><span>الحد الائتماني</span><span>المديونية</span><span>المتاح</span><span>فواتير</span></div>
         ${list.map((c) => `<div class="rtable-row" style="grid-template-columns:1.6fr 1fr 1fr 1fr 1fr .8fr">
@@ -637,23 +644,40 @@
   /* ---------- local backup (web build only) ---------- */
   const renderBackupCard = async () => {
     const i = await window.webBackup.info();
+    const autos = await window.webBackup.listAuto();
     const mb = (n) => (n / 1048576).toFixed(1);
-    const last = i.lastBackup ? ddate(i.lastBackup) + ' ' + dtime(i.lastBackup).slice(-5) : 'لسه ما اتعملتش';
+    const when = (iso) => (iso ? ddate(iso) + ' ' + new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : 'لسه ما اتعملتش');
+    const old = $('#setPad .backup-card'); if (old) old.remove();
     const card = document.createElement('div');
     card.className = 'set-card backup-card';
+    card.style.gridColumn = '1 / -1';
     card.innerHTML = `<div class="panel-head"><h3>النسخ الاحتياطي والبيانات</h3></div><div class="panel-body">
-      <p class="pane-hint" style="margin-top:0">كل بيانات المحل محفوظة على الجهاز ده وفي المتصفح ده بس. لو مسحت بيانات الموقع من المتصفح هتضيع. خد نسخة احتياطية بانتظام واحتفظ بيها بره الجهاز.</p>
-      <p class="pane-hint">آخر نسخة احتياطية: <b>${last}</b><br>التخزين الدائم: <b>${i.persisted ? 'مفعّل' : 'مش مفعّل (المتصفح ممكن يمسح البيانات لو المساحة قلت)'}</b>${i.usage != null ? `<br>المساحة المستخدمة: <b>${mb(i.usage)} ميجا</b>` : ''}</p>
-      <div class="modal-actions" style="justify-content:flex-start"><button class="pay-btn" id="bkExport">تنزيل نسخة احتياطية</button>
-      <label class="ghost-btn" style="cursor:pointer">استرجاع من نسخة<input type="file" id="bkImport" accept=".sqlite,.db,application/x-sqlite3" hidden></label></div></div>`;
+      <p class="pane-hint" style="margin-top:0">كل بيانات المحل محفوظة على الجهاز ده وفي المتصفح ده بس. لو مسحت بيانات الموقع من المتصفح هتضيع. خد نسخة بره الجهاز بانتظام.</p>
+      <p class="pane-hint">آخر نسخة يدوية: <b>${when(i.lastBackup)}</b><br>آخر نسخة تلقائية: <b>${when(i.lastAuto)}</b><br>التخزين الدائم: <b>${i.persisted ? 'مفعّل' : 'مش مفعّل (المتصفح ممكن يمسح البيانات لو المساحة قلت)'}</b>${i.usage != null ? `<br>المساحة المستخدمة: <b>${mb(i.usage)} ميجا</b>` : ''}</p>
+      <div class="modal-actions" style="justify-content:flex-start;flex-wrap:wrap"><button class="pay-btn" id="bkExport">تنزيل نسخة احتياطية</button>
+      <label class="ghost-btn" style="cursor:pointer">استرجاع من ملف<input type="file" id="bkImport" accept=".sqlite,.db,application/x-sqlite3" hidden></label></div>
+      <h4 class="ex-h">النسخ التلقائي</h4>
+      <p class="pane-hint" style="margin-top:0">البرنامج بيعمل نسخة تلقائية أول ما يتفتح (لو عدّى يوم تقريبًا على آخر واحدة) وكل ما تقفل وردية، وبيحتفظ بآخر ٧ نسخ جوه المتصفح. وكمان يقدر يحفظ نسخة في مجلد تختاره على الجهاز${i.canFolder ? '' : ' (اختيار المجلد شغال في Chrome وEdge على الكمبيوتر بس)'}. النسخ التلقائي بيشتغل والبرنامج مفتوح بس.</p>
+      <p class="pane-hint">المجلد: <b>${i.folder ? esc(i.folder) : 'لسه ما اتحددش'}</b>${i.needPerm ? ' — المتصفح محتاج إذنك تاني' : ''}</p>
+      <div class="modal-actions" style="justify-content:flex-start;flex-wrap:wrap"><button class="ghost-btn" id="bkFolder"${i.canFolder ? '' : ' disabled'}>اختيار مجلد للنسخ</button>${i.needPerm ? '<button class="pay-btn" id="bkAllow">السماح بالحفظ في المجلد</button>' : ''}<button class="ghost-btn" id="bkNow">نسخة تلقائية الآن</button></div>
+      ${autos.length ? `<div class="receipt-lite" style="margin-top:10px">${autos.map((a) => `<div class="rl-row"><span>${when(a.at)} · ${a.reason === 'shift-close' ? 'قفل وردية' : a.reason === 'startup' ? 'بداية تشغيل' : 'يدوي'} · ${mb(a.size)} ميجا</span><button class="mini-btn" data-bkrestore="${esc(a.key)}">استرجاع</button></div>`).join('')}</div>` : ''}
+    </div>`;
     $('#setPad .set-grid').appendChild(card);
-    $('#bkExport').onclick = async () => { const r = await window.webBackup.export(); toast(r.ok ? 'النسخة اتنزلت' : 'مشكلة', !r.ok); renderBackupCard.again && renderBackupCard.again(); };
+    $('#bkExport').onclick = async () => { const r = await window.webBackup.export(); toast(r.ok ? 'النسخة اتنزلت' : 'مشكلة', !r.ok); renderBackupCard(); };
     $('#bkImport').onchange = async (e) => {
       const f = e.target.files[0]; if (!f) return;
       if (!confirm('الاسترجاع هيستبدل كل بيانات الجهاز ده بالنسخة اللي اخترتها. نكمل؟')) { e.target.value = ''; return; }
       const r = await window.webBackup.import(f);
       if (r.ok) { toast('اتسترجعت النسخة، بيتعاد التحميل'); setTimeout(() => location.reload(), 900); } else toast(r.error, true);
     };
+    $('#bkFolder').onclick = async () => { const r = await window.webBackup.chooseFolder(); toast(r.ok ? 'المجلد اتحدد: ' + r.name : r.error, !r.ok); renderBackupCard(); };
+    if ($('#bkAllow')) $('#bkAllow').onclick = async () => { const r = await window.webBackup.allowFolder(); toast(r.ok ? 'تمام' : (r.error || 'مشكلة'), !r.ok); renderBackupCard(); };
+    $('#bkNow').onclick = async () => { await window.__autoSnapshot('manual', true); toast('اتعملت نسخة تلقائية'); renderBackupCard(); };
+    $$('[data-bkrestore]').forEach((b) => { b.onclick = async () => {
+      if (!confirm('الاسترجاع هيستبدل بيانات الجهاز بالنسخة دي. نكمل؟')) return;
+      const r = await window.webBackup.restoreAuto(b.dataset.bkrestore);
+      if (r.ok) { toast('اتسترجعت النسخة، بيتعاد التحميل'); setTimeout(() => location.reload(), 900); } else toast(r.error, true);
+    }; });
   };
 
   const saveSettings = async () => {
@@ -809,7 +833,7 @@
     const [sales, purchases] = await Promise.all([api('returns.sale.list'), api('purchases.returns')]);
     $('#retPad').innerHTML = `
       <div class="mhead"><div><p>المرتجع بيفتح حركة مستقلة، والفاتورة الأصلية بتفضل زي ما هي</p></div>
-        <div class="mhead-acts"><button class="ghost-btn" id="newSaleReturn">+ مرتجع بيع</button></div></div>
+        <div class="mhead-acts"><button class="ghost-btn" id="newExchange">+ استبدال</button><button class="ghost-btn" id="newSaleReturn">+ مرتجع بيع</button></div></div>
       <div class="panel"><div class="panel-head"><h3>مرتجعات البيع</h3><span class="panel-note">${sales.length}</span></div>
         <div class="rtable-head" style="grid-template-columns:1fr 1fr 1.4fr 1fr 1fr 1.6fr"><span>المرتجع</span><span>الفاتورة</span><span>العميل</span><span>القيمة</span><span>الرد</span><span>السبب</span></div>
         ${sales.map((r) => `<div class="rtable-row" style="grid-template-columns:1fr 1fr 1.4fr 1fr 1fr 1.6fr">
@@ -1055,7 +1079,7 @@
         <label class="fld"><span>إلى</span><input class="input" id="repTo" type="date" dir="ltr" value="${reportState.to ? reportState.to.slice(0, 10) : ''}"></label>
         <label class="fld" style="flex:1"><span>بحث</span><input class="input" id="repQ" value="${esc(reportState.q)}" placeholder="اسم أو رقم"></label>
         <button class="pay-btn" id="repRun" style="align-self:end;padding:9px 18px">تشغيل</button>
-        <button class="ghost-btn" id="repCsv" style="align-self:end">تصدير CSV</button>
+        <button class="ghost-btn" id="repCsv" style="align-self:end">تصدير CSV</button>${window.webExcel ? '<button class="ghost-btn" id="repXlsx" style="align-self:end">تصدير Excel</button>' : ''}
         <button class="ghost-btn" id="repPrint" style="align-self:end">طباعة</button>
       </div>`;
     const totals = rep ? Object.entries(rep.totals || {}).map(([k, v]) => `<span class="rep-total"><b>${esc(TOTAL_LABEL[k] || k)}</b> ${typeof v === 'number' && /cents$/.test(k) ? fmt(v) + ' ج.م' : v}</span>`).join('') : '';
@@ -1083,6 +1107,11 @@
       a.download = 'report-' + rep.key + '.csv';
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    };
+    if ($('#repXlsx')) $('#repXlsx').onclick = () => {
+      if (!rep) return;
+      const rows = rep.rows.map((row) => Object.fromEntries(rep.columns.map((c) => [c.t, c.money ? (row[c.k] || 0) / 100 : c.qty ? (row[c.k] || 0) / 1000 : (row[c.k] === undefined ? '' : row[c.k])])));
+      window.webExcel.download('report-' + rep.key + '.xlsx', [{ name: 'التقرير', rows, header: rep.columns.map((c) => c.t), widths: rep.columns.map(() => 18) }]);
     };
     $('#repPrint').onclick = () => window.print();
   };
@@ -1155,8 +1184,129 @@
     };
   };
 
+  /* ---------- Excel (web build) ---------- */
+  const EXCEL_COLS = ['SKU', 'الباركود', 'الاسم', 'التصنيف', 'التصنيف الفرعي', 'الوحدة', 'العلامة التجارية', 'سعر الشراء', 'سعر القطاعي', 'سعر نصف الجملة', 'سعر الجملة', 'الحد الأدنى', 'مكان التخزين', 'الكمية الافتتاحية', 'تكلفة الوحدة'];
+  const stamp = () => new Date().toISOString().slice(0, 10);
+  const excelTemplate = async () => {
+    const units = await api('units.list'); const cats = await api('categories.list');
+    const ex = [
+      ['SKU-9001', '', 'مفتاح ربط ١٢ مم', 'العدد اليدوية', 'مفاتيح', 'قطعة', 'ستانلي', 85, 120, 110, 100, 5, 'أ-١٠', 20, 85],
+      ['SKU-9002', '', 'مسامير صاج ١ بوصة', 'المسامير والمثبتات', 'مسامير', 'كيلو', '', 30, 42, 39, 36, 10, 'ج-٠٥', 50, 30],
+    ].map((r) => Object.fromEntries(EXCEL_COLS.map((c, i) => [c, r[i]])));
+    await window.webExcel.download('نموذج-استيراد-المنتجات.xlsx', [
+      { name: 'المنتجات', rows: ex, header: EXCEL_COLS, widths: EXCEL_COLS.map(() => 18) },
+      { name: 'الوحدات والتصنيفات', rows: [...units.map((u) => ({ النوع: 'وحدة', الاسم: u.name })), ...cats.flatMap((c) => [{ النوع: 'تصنيف', الاسم: c.name }, ...(c.subs || []).map((s) => ({ النوع: 'تصنيف فرعي', الاسم: c.name + ' / ' + s.name }))])] },
+      { name: 'تعليمات', rows: [{ ملاحظة: 'الأسعار بالجنيه (مثلاً 12.5) والكميات بوحدة المنتج (مثلاً 2.5 كيلو).' }, { ملاحظة: 'SKU والاسم والوحدة إجباريين. الوحدة لازم تكون من ورقة الوحدات.' }, { ملاحظة: 'التصنيفات الجديدة بتتعمل تلقائي. الكمية الافتتاحية بتتسجل كرصيد افتتاحي مش كشراء.' }, { ملاحظة: 'لو فيه صف فيه مشكلة مفيش حاجة بتتستورد، وبيتعرض لك رقم الصف.' }] },
+    ]);
+  };
+  const excelExportProducts = async () => {
+    const list = await api('products.list', {});
+    const rows = list.map((p) => ({ 'SKU': p.sku, 'الباركود': p.barcode || '', 'الباركود الداخلي': p.custom_barcode || '', 'الاسم': p.name, 'التصنيف': p.category_name || '', 'التصنيف الفرعي': p.subcategory_name || '', 'الوحدة': p.unit_name,
+      'العلامة التجارية': p.brand || '', 'سعر الشراء': p.purchase_price_cents / 100, 'سعر القطاعي': p.retail_price_cents / 100, 'سعر نصف الجملة': p.half_wholesale_cents / 100, 'سعر الجملة': p.wholesale_cents / 100,
+      'متوسط التكلفة': p.cost_cents / 100, 'الكمية الحالية': p.stock_milli / 1000, 'قيمة المخزون (تكلفة)': Math.round(p.stock_milli * p.cost_cents / 1000) / 100, 'الحد الأدنى': p.min_stock_milli / 1000, 'مكان التخزين': p.storage_location || '', 'الحالة': p.is_active ? 'نشط' : 'غير نشط' }));
+    await window.webExcel.download('المنتجات-' + stamp() + '.xlsx', [{ name: 'المنتجات', rows, widths: [14, 16, 16, 28, 18, 18, 10, 14, 11, 11, 13, 11, 13, 12, 16, 11, 14, 9] }]);
+    toast(list.length + ' منتج اتصدروا');
+  };
+  const excelExportCustomers = async () => {
+    const list = await api('customers.list');
+    await window.webExcel.download('العملاء-' + stamp() + '.xlsx', [{ name: 'العملاء', rows: list.map((c) => ({ 'العميل': c.name, 'التليفون': c.phone || '', 'العنوان': c.address || '', 'الحد الائتماني': c.credit_limit_cents / 100, 'المديونية': c.balance_cents / 100, 'المتاح': (c.credit_limit_cents - c.balance_cents) / 100, 'عدد الفواتير': c.invoices_count })), widths: [26, 16, 26, 14, 14, 14, 12] }]);
+    toast('العملاء اتصدروا');
+  };
+  const excelExportInvoices = async () => {
+    const list = await api('invoices.list', {});
+    await window.webExcel.download('الفواتير-' + stamp() + '.xlsx', [{ name: 'الفواتير', rows: list.map((i) => ({ 'الفاتورة': i.number, 'التاريخ': i.created_at.slice(0, 16).replace('T', ' '), 'العميل': i.customer_name || '', 'الإجمالي': i.total_cents / 100, 'خصم': i.discount_cents / 100, 'نقدي': i.paid_cash_cents / 100, 'كارت': i.paid_card_cents / 100, 'آجل': i.credit_cents / 100, 'الحالة': i.status === 'cancelled' ? 'ملغية' : 'سارية' })), widths: [14, 18, 22, 12, 10, 10, 10, 10, 10] }]);
+    toast(list.length + ' فاتورة اتصدرت');
+  };
+  const excelImportFile = async (file) => {
+    let rows;
+    try { rows = await window.webExcel.parse(file); } catch (e) { toast('الملف مش Excel أو CSV صالح', true); return; }
+    const dry = await api('products.import', { rows, mode: 'skip', dry: true });
+    const errs = (dry.errors || []).map((e) => `<div class="rl-row"><span>صف ${e.row}</span><b>${esc(e.error)}</b></div>`).join('');
+    if (!dry.ok) {
+      openModal(`<div class="modal-head"><div><h3>الاستيراد اتوقف</h3><p>${esc(dry.error)}</p></div><button class="icon-btn" data-close>×</button></div>
+        <div class="receipt-lite" style="max-height:340px;overflow:auto">${errs || ''}</div>
+        <div class="modal-actions"><button class="ghost-btn" data-close>إغلاق</button></div>`, 'modal-wide');
+      return;
+    }
+    openModal(`<div class="modal-head"><div><h3>مراجعة الاستيراد</h3><p>${esc(file.name)} — ${rows.length} صف</p></div><button class="icon-btn" data-close>×</button></div>
+      <div class="receipt-lite">
+        <div class="rl-row"><span>منتجات جديدة</span><b id="impCreate">${dry.create}</b></div>
+        <div class="rl-row"><span>منتجات موجودة (SKU متكرر)</span><b>${dry.skip + dry.update}</b></div>
+        <div class="rl-row"><span>تصنيفات جديدة هتتعمل</span><b>${dry.new_categories.length ? esc(dry.new_categories.join('، ')) : '—'}</b></div>
+        <div class="rl-row"><span>قيمة الرصيد الافتتاحي للجديد</span><b>${fmt(dry.opening_value_cents)} ج.م</b></div></div>
+      <label class="fld" style="margin-top:10px"><span>لو الـ SKU موجود بالفعل</span><select class="input" id="impMode"><option value="skip">سيبه زي ما هو (تخطي)</option><option value="update">حدّث البيانات والأسعار (الكمية متتغيرش)</option></select></label>
+      <div class="pay-err" id="impErr"></div>
+      <div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="impGo">تنفيذ الاستيراد</button></div>`, 'modal-wide');
+    $('#impGo').onclick = async () => {
+      $('#impGo').disabled = true;
+      const r = await api('products.import', { rows, mode: $('#impMode').value, dry: false });
+      if (!r.ok) { $('#impErr').textContent = r.error; $('#impGo').disabled = false; return; }
+      closeModal(); await reloadData(); renderProducts(); toast(`اتستورد: ${r.create} جديد، ${r.update} متحدث، ${r.skip} متخطى`);
+    };
+  };
+
+  /* ---------- exchange: return + new sale in one step ---------- */
+  const exchangeForm = async () => {
+    const invs = (await api('invoices.list', {})).filter((i) => i.status !== 'cancelled' && i.type !== 'sale_return');
+    const X = { new: [] };
+    const plist = (await api('products.list', {})).filter((p) => p.is_active && p.stock_milli > 0);
+    openModal(`<div class="modal-head"><div><h3>استبدال</h3><p>مرتجع من فاتورة قديمة وبيع جديد في عملية واحدة، والفرق بيتسوّى مرة واحدة</p></div><button class="icon-btn" data-close>×</button></div>
+      <label class="fld"><span>الفاتورة الأصلية</span><select class="input" id="exInv">${invs.map((i) => `<option value="${i.id}">${esc(i.number)} — ${money(i.total_cents)} ج.م${i.customer_name ? ' — ' + esc(i.customer_name) : ''}</option>`).join('')}</select></label>
+      <h4 class="ex-h">١) الراجع من العميل (الكمية)</h4>
+      <div id="exLines" class="stk-list"></div>
+      <h4 class="ex-h">٢) المنتج الجديد</h4>
+      <div class="ex-add"><select class="input" id="exProd">${plist.map((p) => `<option value="${p.id}">${esc(p.name)} — ${money(p.retail_price_cents)}</option>`).join('')}</select>
+        <input class="input" id="exQty" inputmode="decimal" dir="ltr" placeholder="الكمية"><button class="ghost-btn" id="exAdd">إضافة</button></div>
+      <div id="exNew" class="stk-list"></div>
+      <div class="receipt-lite" id="exSum"></div>
+      <div class="ex-grid">
+        <label class="fld"><span>دفع الجديد</span><select class="input" id="exPay"><option value="cash">كاش</option><option value="card">كارت</option><option value="credit">آجل على العميل</option></select></label>
+        <label class="fld"><span>رد المرتجع</span><select class="input" id="exRef"><option value="cash">كاش</option><option value="card">كارت</option><option value="credit">رصيد على حساب العميل</option></select></label>
+      </div>
+      <label class="fld"><span>سبب الاستبدال</span><input class="input" id="exReason" placeholder="مثال: مقاس غلط"></label>
+      <label class="fld"><span>كلمة سر مدير المحل (لو الآجل تجاوز الحد)</span><input class="input" id="exPin" type="password" dir="ltr"></label>
+      <div class="pay-err" id="exErr"></div>
+      <div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="exSave">تنفيذ الاستبدال</button></div>`, 'modal-wide');
+    let inv = null;
+    const retVal = () => (inv ? $$('[data-exline]').reduce((s, el) => { const l = inv.lines.find((x) => x.id === Number(el.dataset.exline)); return s + (l ? Math.round(l.unit_price_cents * Math.round(Number(el.value || 0) * 1000) / 1000) : 0); }, 0) : 0);
+    const newVal = () => X.new.reduce((s, i) => s + Math.round(i.p.retail_price_cents * i.qty_milli / 1000), 0);
+    const sum = () => {
+      const r = retVal(), n = newVal(), d = n - r;
+      $('#exSum').innerHTML = `<div class="rl-row"><span>قيمة المرتجع</span><b>${money(r)} ج.م</b></div><div class="rl-row"><span>قيمة المنتج الجديد (قطاعي)</span><b>${money(n)} ج.م</b></div>
+        <div class="rl-row"><span>${d >= 0 ? 'العميل يدفع فرق' : 'نرد للعميل فرق'}</span><b>${money(Math.abs(d))} ج.م</b></div>`;
+    };
+    const drawNew = () => {
+      $('#exNew').innerHTML = X.new.map((i, k) => `<div class="stk-row"><span>${esc(i.p.name)}</span><b>${qty(i.qty_milli)}</b><button class="mini-btn" data-exdel="${k}">حذف</button></div>`).join('');
+      $$('[data-exdel]').forEach((b) => { b.onclick = () => { X.new.splice(Number(b.dataset.exdel), 1); drawNew(); sum(); }; });
+    };
+    const loadLines = async () => {
+      inv = await api('invoices.get', { id: Number($('#exInv').value) });
+      $('#exLines').innerHTML = (inv.lines || []).map((l) => `<div class="stk-row"><span>${esc(l.name)} · ${money(l.unit_price_cents)}</span><b>${qty(l.qty_milli)}</b><input class="input" data-exline="${l.id}" inputmode="decimal" dir="ltr" placeholder="الراجع"></div>`).join('');
+      $$('[data-exline]').forEach((el) => { el.oninput = sum; });
+      sum();
+    };
+    $('#exInv').onchange = loadLines; await loadLines();
+    $('#exAdd').onclick = () => {
+      const p = plist.find((x) => x.id === Number($('#exProd').value)); const q = Math.round(Number($('#exQty').value || 0) * 1000);
+      if (!p || q <= 0) { $('#exErr').textContent = 'اكتب كمية المنتج الجديد'; return; }
+      $('#exErr').textContent = ''; X.new.push({ p, product_id: p.id, qty_milli: q }); $('#exQty').value = ''; drawNew(); sum();
+    };
+    const token = 'ex-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+    $('#exSave').onclick = async () => {
+      const lines = $$('[data-exline]').map((el) => ({ invoice_line_id: Number(el.dataset.exline), qty_milli: Math.round(Number(el.value || 0) * 1000), restock: true })).filter((l) => l.qty_milli > 0);
+      const pm = $('#exPay').value;
+      const r = await api('exchange.create', { invoice_id: Number($('#exInv').value), lines, reason: $('#exReason').value, refund_method: $('#exRef').value, new_items: X.new.map((i) => ({ product_id: i.product_id, qty_milli: i.qty_milli })),
+        price_level: 'retail', payment: { method: pm }, credit_approver_password: $('#exPin').value, client_token: token });
+      if (!r.ok) { $('#exErr').textContent = r.error; return; }
+      closeModal(); await reloadData(); renderReturns();
+      toast(`تم الاستبدال: ${r.net_cents >= 0 ? 'العميل دفع فرق ' : 'اتردّ للعميل '}${money(Math.abs(r.net_cents))} ج.م`);
+      showReceipt(r.invoice);
+    };
+  };
+
   /* ---------- bind ---------- */
   const bind = () => {
+    document.addEventListener('change', (e) => { if (e.target && e.target.id === 'prodFile' && e.target.files[0]) excelImportFile(e.target.files[0]); });
     $('#railNav').addEventListener('click', (e) => { const b = e.target.closest('.rail-btn'); if (b) setView(b.dataset.view); });
     $('#railUser').addEventListener('click', async () => {
       await api('auth.logout');
@@ -1302,6 +1452,12 @@
         };
         return;
       }
+      if (t.id === 'newExchange') { exchangeForm(); return; }
+      if (t.id === 'prodTemplate') { excelTemplate(); return; }
+      if (t.id === 'prodExport') { excelExportProducts(); return; }
+      if (t.id === 'prodImport') { $('#prodFile').value = ''; $('#prodFile').click(); return; }
+      if (t.id === 'custExport') { excelExportCustomers(); return; }
+      if (t.id === 'invExport') { excelExportInvoices(); return; }
       if (t.id === 'newStocktake') { stocktakeForm(); return; }
       if (t.id === 'stkSave') {
         const items = $$('[data-stk]').map((el) => ({ product_id: Number(el.dataset.stk), counted_milli: Math.round(Number(el.value || 0) * 1000) })).filter((i) => i.counted_milli > 0);

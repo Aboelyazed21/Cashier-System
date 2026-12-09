@@ -12,6 +12,7 @@ esbuild.buildSync({
   alias: { 'better-sqlite3': shim('better-sqlite3'), fs: shim('fs'), path: shim('path'), crypto: shim('crypto') },
   define: { __dirname: '"/src"' }, logLevel: 'warning',
 });
+esbuild.buildSync({ entryPoints: [path.join(root, 'web', 'excel.js')], bundle: true, minify: true, format: 'iife', platform: 'browser', outfile: path.join(dist, 'excel.js'), target: 'es2020', logLevel: 'warning', define: { 'process.env.NODE_ENV': '"production"' } });
 fs.copyFileSync(path.join(root, 'node_modules/sql.js/dist/sql-wasm-browser.wasm'), path.join(dist, 'sql-wasm.wasm'));
 
 const cp = (from, to) => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); };
