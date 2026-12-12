@@ -2,7 +2,7 @@
   "name": "min-ibra-lel-sarookh-pos",
   "version": "1.0.0",
   "private": true,
-  "description": "من الإبرة للصاروخ — نظام نقاط البيع والمخازن (Electron + SQLite)",
+  "description": "Offline point-of-sale and inventory system for a hardware shop (Electron + SQLite, plus a browser build)",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
@@ -10,7 +10,9 @@
     "seed": "node -e \"require('./src/db').open(require('path').join(__dirname,'data','pos.db'));console.log('seeded')\"",
     "postinstall": "electron-rebuild -f -w better-sqlite3",
     "build:web": "node scripts/build-web.js",
-    "serve:web": "npx --yes http-server dist -p 4180 -c-1"
+    "serve:web": "npx --yes http-server dist -p 4180 -c-1",
+    "test": "node --test",
+    "set-password": "node scripts/set-password.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

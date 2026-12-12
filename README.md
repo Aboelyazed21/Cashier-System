@@ -1,50 +1,108 @@
-# من الإبرة للصاروخ — نظام نقاط البيع والمخازن
+# Min el-Ibra lel-Sarookh — point of sale and inventory for a hardware shop
 
-برنامج كاشير ومخازن لمحل عدد وأدوات، شغال على ويندوز بدون إنترنت. الواجهة عربية بالكامل من اليمين للشمال، والبيانات كلها محفوظة محليًا في قاعدة SQLite على جهاز المحل.
+An offline point-of-sale and inventory system that runs a hardware shop on one Windows machine, with a browser build that needs no server at all. The interface is Arabic and right-to-left; every price, stock movement and receipt is stored in a local SQLite file on the shop's own computer.
 
-## التشغيل
+[العربية](README.ar.md)
 
-```
-npm install
+**Browser build (installs as an app):** https://aboelyazed21.github.io/Cashier-System/
+
+## Screenshots
+
+| | |
+| --- | --- |
+| ![Cashier screen](docs/screenshots/cashier.png) | ![Dashboard](docs/screenshots/dashboard.png) |
+| The cashier screen: product grid, search by name, SKU or barcode, and the invoice panel | The dashboard: today's sales, cashbox, receivables, low stock and the audit trail |
+
+| | |
+| --- | --- |
+| ![Invoices](docs/screenshots/invoices.png) | ![Reports](docs/screenshots/reports.png) |
+| Invoices, with reprint and cancel-with-reason | Reports |
+
+## Signing in
+
+The seed creates two accounts, `manager@hamada.app` (shop manager) and `cashier@hamada.app` (cashier), with **bcrypt hashes only**. The shop's real passwords live in the owner's vault and are deliberately not in this repository, so there is no public demo login. On a fresh clone, set the password you want once:
+
+```bash
+npm run set-password -- manager@hamada.app "your password"
+npm run set-password -- cashier@hamada.app "your password"
 npm start
 ```
 
-`npm install` بيبني `better-sqlite3` على نسخة Electron (مش على نسخة Node العادية)، فلو حصلت مشكلة في البناء شغّل `npx electron-rebuild -f -w better-sqlite3`.
+The published browser build is the same application on seeded demo data, and it needs the same one-time password step, which is why it opens on a login screen rather than straight into the shop.
 
-القاعدة بتتعمل أول مرة في مجلد بيانات البرنامج مع بيانات تجريبية (أصناف وعملاء وإعدادات) عشان تقدر تجرب فورًا.
+## What it does
 
-## الحسابين اللي البرنامج بييجي بيهم
+- **Products and stock:** categories, subcategories, units, purchase and retail prices, product images, minimum stock, storage location, weighted-average cost, damage and loss adjustments, stocktake with variance.
+- **Cashier screen:** search by name, SKU or barcode; hold and resume invoices; discounts within a limit; cash or credit payment; confirm with or without printing.
+- **Invoices:** view, reprint, and cancel with a reason, which restocks the items and reverses the cashbox and the customer balance in the same transaction.
+- **Purchases and suppliers:** purchase invoices, supplier payments, purchase returns.
+- **Sales returns:** per line, restock or mark damaged, refund to cash, card or the customer's balance.
+- **Customers:** credit limits, balances, payments.
+- **Shifts and cash:** open and close a shift, counted cash, withdrawals and deposits, cashbox movements, expenses.
+- **Audit log:** every write records who did it and when.
+- **Two roles only:** shop manager and cashier. The manager's own password is required to approve a discount above the limit, to exceed a credit limit, to cancel an invoice and to approve a stocktake.
 
-| الدور | الإيميل |
-| --- | --- |
-| مدير المحل | `manager@hamada.app` |
-| كاشير | `cashier@hamada.app` |
+## Two builds, one codebase
 
-كلمات السر مش موجودة في الكود ولا في القاعدة: القاعدة فيها hash بـ bcrypt بس. كلمات السر التجريبية متسلمة للمالك في الـ vault، ولازم تتغير قبل التشغيل الحقيقي. موافقات المدير (الخصم فوق الحد، تجاوز الحد الائتماني، إلغاء فاتورة، اعتماد جرد) بتطلب كلمة سر المدير نفسه.
+| Build | How it runs | Data |
+| --- | --- | --- |
+| Desktop | Electron, `npm start` | `better-sqlite3` file in the app's data folder |
+| Browser (PWA) | `npm run build:web`, then open the built `dist/` | SQLite compiled to WebAssembly (`sql.js`), persisted in IndexedDB, works offline after the first load |
 
-## اللي خلص
+## Run it
 
-- المنتجات والأصناف والوحدات، سعر شراء وسعر بيع قطاعي، صور المنتجات.
-- شاشة الكاشير: بحث بالاسم أو SKU أو الباركود، تعليق واستكمال فواتير، خصم بحدود، دفع كاش أو آجل، تأكيد الفاتورة مع أو بدون طباعة.
-- الفواتير: عرض وإعادة طباعة وإلغاء بسبب مع رد المخزون والخزينة ورصيد العميل.
-- المخزون: حركات، متوسط تكلفة مرجح، تسوية تالف/فاقد.
-- المشتريات والموردين ومرتجعات المشتريات، مرتجعات البيع، الجرد، العملاء والحد الائتماني، لوحة تحكم، الإعدادات، سجل تدقيق.
-- صلاحيتين بس: مدير المحل والكاشير، مع زرار خروج في الشريط العلوي.
-- تسجيل الدخول بيفضل محفوظ على نفس الجهاز ("افتكرني على الجهاز ده"): البرنامج بيفتح على طول من غير ما يطلب كلمة السر تاني، والخروج بيمسح الحفظ. البرنامج مش بيخزن كلمة السر، بيخزن توكن عشوائي في القاعدة.
-- الواجهة متظبطة من الموبايل (٣٩٠ بكسل) لحد الشاشة الكبيرة (١٩٢٠)، والنوافذ بتتظبط على ارتفاع الشاشة: هيدر وزراير ثابتة والباقي بيتحرك.
+```bash
+npm install          # rebuilds better-sqlite3 for Electron
+npm run set-password -- manager@hamada.app "your password"
+npm start            # desktop app
+```
 
-## نسخة المتصفح (PWA)
+If the native module fails to build:
 
-نفس البرنامج شغال في المتصفح من غير سيرفر: قاعدة SQLite بـ WASM (`sql.js`) والبيانات محفوظة في IndexedDB، وشغال أوفلاين بعد أول تحميل.
-النسخة المنشورة: https://aboelyazed21.github.io/Cashier-System/ — تفتحها، تنزلها كتطبيق من زرار التثبيت، وتشتغل بعد كده بدون إنترنت.
+```bash
+npx electron-rebuild -f -w better-sqlite3
+```
 
-## اللي لسه
+Browser build:
 
-- الطباعة الحرارية على طابعة إيصالات ٨٠ مم: الـ CSS متظبط للمقاس ده، بس مفيش طابعة حقيقية اتجربت عليها.
-- قارئ الباركود كجهاز خارجي (الكاشير بيقبل الباركود من الكيبورد).
-- التشغيل على أكثر من جهاز على نفس الشبكة (النسخة الحالية جهاز واحد، ونسخة المتصفح بياناتها على الجهاز نفسه).
+```bash
+npm run build:web
+npm run serve:web    # http://localhost:4180
+```
 
-## ملاحظات
+The database is created on first run with demo products, customers and settings, so the app opens on a working shop once you have set a password.
 
-- كل المبالغ بالقرش (أعداد صحيحة) والكميات بالألف (أعداد صحيحة)، مفيش كسور عشرية عائمة.
-- التفاصيل التقنية في [docs/الدليل-الفني.md](docs/الدليل-الفني.md).
+## Tests
+
+```bash
+npm test
+```
+
+Five tests on a throwaway database: a cash sale reduces stock by the quantity sold, a sale beyond available stock is refused, a credit sale without a customer is refused, a discount above the shop limit asks for the manager password, and a sale return restocks the item and writes its stock movement.
+
+## Layout
+
+```text
+src/
+  main.js        Electron main process, window and IPC
+  preload.js     the only bridge exposed to the renderer
+  handlers.js    IPC handlers, one per use case
+  services.js    business logic: products, invoices, returns, purchases, shifts
+  finance.js     cashbox, expenses, customer payments, reports
+  db.js          schema, migrations, accounts, seed
+  schema.sql     29 tables
+renderer/        the Arabic RTL interface
+web/             the browser build: shims, service worker, PWA manifest
+scripts/         build-web.js
+test/            node:test suite
+```
+
+## What is not finished
+
+- Thermal printing on a real 80 mm receipt printer: the CSS is sized for it, but no physical printer has been tested.
+- An external barcode scanner as a device: the cashier screen accepts barcode input from the keyboard.
+- More than one machine on the same network: the desktop build is single-machine, and the browser build keeps its data on the device.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
