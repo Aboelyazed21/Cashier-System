@@ -18,7 +18,12 @@ const CSS = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.css'), '
    id="printModalBtn" with a handler that adds the print-modal class, so they are told apart by
    their own label. Reviewed again when that change landed. */
 const PRINT_PATHS = [
-  { where: "t.id === 'printBtn'", document: 'sales receipt', brand: true },
+  /* the sales receipt now prints as a bitmap at the printer's dot width, because a text-mode thermal
+     printer turns every Arabic character into "?" (its code page has no Arabic). Reviewed when that
+     landed: the fallback when the bitmap module is missing, and the print of the bitmap itself. */
+  { where: 'if (!RI) { window.print(); return; }', document: 'sales receipt (fallback when the bitmap module is missing)', brand: true },
+  { where: 'setTimeout(() => { window.print(); setTimeout(done, 1200); }, 60);', document: 'sales receipt as a bitmap', brand: true },
+  { where: "t.id === 'printBtn'", document: 'sales receipt screen button', brand: true },
   { where: 'id="printModalBtn">طباعة الإيصال', document: 'customer collection receipt', brand: true },
   { where: 'id="printModalBtn">طباعة</button>', document: 'shift report', brand: false },
   { where: "$('#repPrint').onclick", document: 'reports centre', brand: false },

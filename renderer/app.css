@@ -1597,3 +1597,12 @@ body{background:var(--canvas);color:var(--ink)}
 .topbar .tb-clock b{color:#EAF0EE}
 .topbar .tb-clock span{color:#8F9B96}
 .topbar .logout-btn{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12);color:#E7ECEA}
+
+/* the printed receipt is one bitmap: nothing else reaches the printer */
+#printRaster{display:none}
+@media print{
+  body.print-raster{background:#fff!important}
+  body.print-raster > *{display:none!important}
+  body.print-raster #printRaster{display:block!important;margin:0;padding:0}
+  body.print-raster #printRaster img{display:block;width:100%;height:auto;image-rendering:pixelated}
+}

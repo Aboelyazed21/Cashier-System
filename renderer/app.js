@@ -443,7 +443,7 @@
     await reloadData();
     renderCart();
     toast('الفاتورة ' + r.invoice.number + ' اتسجلت');
-    if (printAfter) showReceipt(r.invoice);
+    if (printAfter) { showReceipt(r.invoice); printReceiptRaster(r.invoice); }
   };
 
   /* ---------- receipt ---------- */
@@ -459,6 +459,7 @@
   const receiptBrand = (id) => `<div class="rc-brand"${id ? ` id="${id}"` : ''}><span>${BRAND_LINES[0]}</span><span dir="ltr">${BRAND_LINES[1]}</span></div>`;
 
   const showReceipt = (inv) => {
+    state.lastReceipt = inv;
     setPageSize(true);
     const shop = state.settings;
     $('#receiptPad').innerHTML = `
@@ -480,6 +481,32 @@
         ${receiptBrand('receiptBrand')}
       </div>`;
     setView('receipt');
+  };
+
+  /* A thermal printer in text mode substitutes "?" for every Arabic character, because its code page
+     has no Arabic glyphs. So the receipt is printed as a bitmap at the printer's own dot width: the
+     printer then receives pixels and cannot mangle the script. */
+  const printReceiptRaster = (inv) => {
+    const RI = window.ReceiptImage;
+    if (!RI) { window.print(); return; }
+    const dots = Number(state.settings.receipt_width_dots || 0) || RI.WIDTHS[80];
+    const model = RI.buildReceiptModel(inv, state.settings, BRAND_LINES);
+    const { canvas, width, height } = RI.renderReceipt(model, { width: dots });
+    let host = document.getElementById('printRaster');
+    if (!host) { host = document.createElement('div'); host.id = 'printRaster'; document.body.appendChild(host); }
+    host.innerHTML = '<img alt="" width="' + width + '" height="' + height + '" src="' + canvas.toDataURL('image/png') + '">';
+    let page = document.getElementById('rcRasterPage');
+    if (!page) { page = document.createElement('style'); page.id = 'rcRasterPage'; document.head.appendChild(page); }
+    page.textContent = '@page{size:' + (width > 480 ? '80mm' : '58mm') + ' auto;margin:0}';
+    document.body.classList.add('print-raster');
+    const done = () => {
+      document.body.classList.remove('print-raster');
+      window.removeEventListener('afterprint', done);
+      setTimeout(() => { if (host) host.innerHTML = ''; }, 500);
+    };
+    window.addEventListener('afterprint', done);
+    setTimeout(() => { window.print(); setTimeout(done, 1200); }, 60);
+    return { width, height };
   };
 
   /* ---------- dashboard ---------- */
@@ -2175,7 +2202,7 @@
         };
         return;
       }
-      if (t.id === 'printBtn') { window.print(); return; }
+      if (t.id === 'printBtn') { if (state.lastReceipt) printReceiptRaster(state.lastReceipt); else window.print(); return; }
       if (t.id === 'backBtn') { setView('cashier'); return; }
       const go = t.closest('[data-goto]');
       if (go && !t.closest('#modalLayer')) { setView(go.dataset.goto); return; }

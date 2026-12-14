@@ -1,0 +1,179 @@
+'use strict';
+/*
+ * The receipt as a bitmap.
+ *
+ * A thermal printer in text mode prints whatever glyphs its own code page has, and most of them have
+ * no Arabic at all: the driver turns every Arabic character into "?" while digits and Latin survive.
+ * No font installed on the PC can fix that, because the text never reaches a renderer. So the receipt
+ * is drawn here, in the app, at the printer's own dot width, and printed as one image: what the
+ * printer receives is pixels, and pixels cannot be defeated by a code page.
+ *
+ * buildReceiptModel() is pure and unit-tested; renderReceipt() needs a canvas (browser or Electron).
+ */
+(function (root) {
+  const WIDTHS = { 80: 576, 58: 384 };
+
+  const money = (cents) => (Math.round(Number(cents || 0)) / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const qtyText = (milli) => {
+    const n = Number(milli || 0) / 1000;
+    return Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000);
+  };
+  const stamp = (iso) => {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    const two = (n) => String(n).padStart(2, '0');
+    return `${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())}`;
+  };
+
+  /* Everything the receipt says, in the order it says it. No drawing, no fonts: this is the part a
+     test can pin, so the printed receipt cannot quietly lose a line. */
+  function buildReceiptModel(inv, settings, brandLines) {
+    const shop = settings || {};
+    const brand = brandLines || ['CORTX للبرمجيات', '01067815669'];
+    const lines = (inv && inv.lines ? inv.lines : []).map((l) => ({
+      name: String(l.name || ''),
+      sub: `${qtyText(l.qty_milli)} ${l.unit_name || ''} × ${money(l.unit_price_cents)}`,
+      amount: money(l.line_total_cents),
+    }));
+    const pay = [];
+    if (inv && inv.paid_cash_cents) pay.push('كاش ' + money(inv.paid_cash_cents));
+    if (inv && inv.paid_card_cents) pay.push('كارت ' + money(inv.paid_card_cents));
+    if (inv && inv.credit_cents) pay.push('آجل ' + money(inv.credit_cents));
+    return {
+      shop: {
+        name: String(shop.store_name || ''),
+        address: String(shop.store_address || ''),
+        phone: String(shop.store_phone || ''),
+      },
+      meta: [
+        { label: 'فاتورة', value: String((inv && inv.number) || '') },
+        { label: 'التاريخ', value: stamp(inv && inv.created_at) },
+        { label: 'الكاشير', value: String((inv && inv.cashier_name) || '') },
+      ].concat(inv && inv.customer_name ? [{ label: 'العميل', value: String(inv.customer_name) }] : [])
+        .concat(inv && inv.status === 'cancelled' ? [{ label: 'الحالة', value: 'ملغية' }] : []),
+      items: lines,
+      totals: [
+        { label: 'المجموع', value: money(inv && inv.subtotal_cents) },
+        { label: 'الخصم', value: money(inv && inv.discount_cents) },
+      ],
+      grand: { label: 'الإجمالي', value: money(inv && inv.total_cents) + ' ج.م' },
+      pay: { label: 'الدفع', value: pay.join(' · ') || '—' },
+      foot: 'شكرًا لتعاملكم معانا',
+      brand: [String(brand[0] || ''), String(brand[1] || '')],
+    };
+  }
+
+  /* Draw the model at exactly `width` dots. Every measurement is a fraction of the width, so 384 and
+     576 produce the same receipt at different resolution rather than two different layouts. */
+  function renderReceipt(model, opts) {
+    const o = opts || {};
+    const W = Math.max(200, Math.round(o.width || WIDTHS[80]));
+    const k = W / 576;                       // scale factor against the 80mm reference
+    const pad = Math.round(14 * k);
+    const font = (px, weight) => `${weight || 400} ${Math.max(7, Math.round(px * k))}px "Segoe UI", "Noto Naskh Arabic", "Tahoma", "Arial", sans-serif`;
+    const canvas = o.canvas || (typeof document !== 'undefined' ? document.createElement('canvas') : null);
+    if (!canvas || !canvas.getContext) throw new Error('renderReceipt needs a canvas');
+    const ctx = canvas.getContext('2d');
+    const maxW = W - pad * 2;
+
+    /* measure pass: the height depends on how the Arabic names wrap */
+    const plan = [];
+    const push = (draw) => plan.push(draw);
+    let y = pad;
+
+    const center = (text, px, weight, gapAfter) => push((c) => {
+      c.font = font(px, weight);
+      c.textAlign = 'center';
+      c.direction = 'rtl';
+      c.fillText(text, W / 2, y);
+      y += Math.round(px * k * 1.35) + Math.round((gapAfter || 0) * k);
+    });
+    const row = (label, value, px, weight, gapAfter) => push((c) => {
+      c.font = font(px, weight);
+      c.textAlign = 'right';
+      c.direction = 'rtl';
+      c.fillText(label, W - pad, y);
+      c.textAlign = 'left';
+      c.direction = 'ltr';
+      c.fillText(value, pad, y);
+      y += Math.round(px * k * 1.4) + Math.round((gapAfter || 0) * k);
+    });
+    const rule = (gapAfter) => push((c) => {
+      c.beginPath();
+      c.moveTo(pad, y + 2);
+      c.lineTo(W - pad, y + 2);
+      c.stroke();
+      y += 8 + Math.round((gapAfter || 0) * k);
+    });
+    const wrapped = (text, px, weight, align, gapAfter) => push((c) => {
+      c.font = font(px, weight);
+      c.textAlign = align || 'right';
+      c.direction = 'rtl';
+      const words = String(text).split(/\s+/);
+      let line = '';
+      const out = [];
+      for (const w of words) {
+        const t = line ? line + ' ' + w : w;
+        if (c.measureText(t).width > maxW && line) { out.push(line); line = w; } else line = t;
+      }
+      if (line) out.push(line);
+      for (const l of out) { c.fillText(l, align === 'center' ? W / 2 : W - pad, y); y += Math.round(px * k * 1.35); }
+      y += Math.round((gapAfter || 0) * k);
+    });
+
+    if (model.shop.name) center(model.shop.name, 21, 700, 3);
+    if (model.shop.address) wrapped(model.shop.address, 13, 400, 'center', 0);
+    /* the phone number is Latin digits: draw it left-to-right so the groups keep their order */
+    if (model.shop.phone) push((c) => {
+      c.font = font(13, 400);
+      c.textAlign = 'center';
+      c.direction = 'ltr';
+      c.fillText('ت: ' + model.shop.phone, W / 2, y);
+      y += Math.round(13 * k * 1.35) + Math.round(6 * k);
+    });
+    rule(6);
+    for (const m of model.meta) row(m.label, m.value, 13, 400, 1);
+    rule(6);
+    for (const it of model.items) {
+      wrapped(it.name, 14, 600, 'right', 0);
+      row(it.sub, it.amount, 12.5, 400, 2);
+    }
+    rule(6);
+    for (const t of model.totals) row(t.label, t.value, 13, 400, 1);
+    row(model.grand.label, model.grand.value, 17, 700, 3);
+    row(model.pay.label, model.pay.value, 12.5, 400, 8);
+    center(model.foot, 12.5, 400, 8);
+    rule(6);
+    center(model.brand[0], 12, 700, 0);
+    push((c) => {
+      c.font = font(12, 400);
+      c.textAlign = 'center';
+      c.direction = 'ltr';
+      c.fillText(model.brand[1], W / 2, y);
+      y += Math.round(12 * k * 1.35);
+    });
+    /* the plan advances `y` as it draws, so the height is only known after a dry run: draw once on a
+       scratch surface to measure, then size the real canvas and draw again */
+    const run = (c) => { y = pad; for (const draw of plan) draw(c); return y; };
+    const scratch = typeof document !== 'undefined' ? document.createElement('canvas') : canvas;
+    scratch.width = W;
+    scratch.height = 4000;
+    const measured = Math.ceil(run(scratch.getContext('2d')) + pad);
+    const height = Math.max(measured, Math.round(120 * k));
+
+    canvas.width = W;
+    canvas.height = height;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, W, height);
+    ctx.fillStyle = '#000';
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = Math.max(1, Math.round(k));
+    ctx.textBaseline = 'alphabetic';
+    run(ctx);
+    return { canvas, width: W, height };
+  }
+
+  const api = { buildReceiptModel, renderReceipt, WIDTHS, money, stamp };
+  root.ReceiptImage = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);
