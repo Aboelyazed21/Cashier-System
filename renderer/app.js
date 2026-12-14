@@ -1527,8 +1527,9 @@
       const p = $('#loginPass');
       const show = p.type === 'password';
       p.type = show ? 'text' : 'password';
-      pt.textContent = show ? 'إخفاء' : 'إظهار';
+      pt.classList.toggle('is-showing', show);
       pt.setAttribute('aria-label', show ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور');
+      pt.setAttribute('title', show ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور');
     });
 
     $('#search').addEventListener('input', (e) => { state.query = e.target.value; renderGrid(); });
