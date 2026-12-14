@@ -1170,7 +1170,7 @@ img,svg{max-width:100%}
   .rail-nav{flex-direction:row;flex:1;overflow-x:auto;overflow-y:hidden;margin:0;justify-content:flex-start;gap:2px;-webkit-overflow-scrolling:touch}
   .rail-btn{flex:none;width:62px!important;height:50px}
   .rail-user{margin:0;flex:none;width:44px;height:40px}
-  .pos-row{flex-direction:column;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  .pos-row{flex-direction:column;overflow-y:scroll;-webkit-overflow-scrolling:touch;scrollbar-gutter:stable}
   .pos-row .view{flex:none;min-height:60vh}
   .ticket{position:static!important;inset:auto!important;width:100%!important;flex:none;height:auto!important;min-height:420px;border-radius:0!important;border-top:1px solid var(--line);box-shadow:none!important}
   .topbar{padding-inline:12px;gap:8px}
