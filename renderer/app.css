@@ -1235,25 +1235,28 @@ body:has(.modal-layer:not([hidden])) .backup-banner{display:none!important}
 .modal-actions{position:sticky;bottom:0;z-index:2}
 
 
-/* visible scrollbars */
-.view-pad,.ticket-body,.pgrid-wrap,.modal,.modal-body,.modal-layer,.stk-list,.panel,.perm-wrap,.rl-rows{
-  scrollbar-width: thin;
-  scrollbar-color: #B8B1A3 #F3EFE8;
+/* ===== one scrollbar for the whole app =====
+   Styling only, never behaviour. The browser's default bar is replaced everywhere inside the app with
+   the shop's own: a thin track in the paper tone, a thumb in the warm grey of the app's hairlines,
+   rounded to the same corner language as the cards, darker under the pointer and teal while dragged,
+   and a gutter kept open so a bar appearing never shifts a row of the table. The whole app runs RTL in
+   Arabic, so the bar sits on the left edge of every scroller. Written for screen only: the printed
+   page is untouched. */
+@media screen{
+  #app *{scrollbar-width:thin;scrollbar-color:#B8B1A3 #F1ECE2}
+  #app ::-webkit-scrollbar{width:10px;height:10px}
+  #app ::-webkit-scrollbar-track{background:#F1ECE2;border-radius:8px}
+  #app ::-webkit-scrollbar-thumb{background:#B8B1A3;border-radius:8px;border:2px solid #F1ECE2;background-clip:padding-box}
+  #app ::-webkit-scrollbar-thumb:hover{background:#8F8778;border-color:#F1ECE2}
+  #app ::-webkit-scrollbar-thumb:active{background:var(--accent,#0E6B57);border-color:#F1ECE2}
+  #app ::-webkit-scrollbar-corner{background:#F1ECE2}
+  .view-pad,.pgrid-wrap,.ticket-body,.modal,.modal-body,.modal-layer,.stk-list,.panel,.perm-wrap,.rl-rows,.pos-row{scrollbar-gutter:stable}
+  /* the rail is a menu, not content: it keeps its hidden bar */
+  #app .rail-nav{scrollbar-width:none}
+  #app .rail-nav::-webkit-scrollbar{display:none}
 }
-.view-pad{overflow-y:auto !important; scrollbar-gutter:stable;}
-.view-pad > * + *{margin-top:16px;}
-.ticket-body,.pgrid-wrap{overflow-y:scroll !important;}
-.view-pad::-webkit-scrollbar,.ticket-body::-webkit-scrollbar,.pgrid-wrap::-webkit-scrollbar,.modal::-webkit-scrollbar,.modal-body::-webkit-scrollbar,.modal-layer::-webkit-scrollbar,.stk-list::-webkit-scrollbar,.panel::-webkit-scrollbar,.perm-wrap::-webkit-scrollbar,.rl-rows::-webkit-scrollbar{
-  width: 10px; height: 10px;
-}
-.view-pad::-webkit-scrollbar-track,.ticket-body::-webkit-scrollbar-track,.pgrid-wrap::-webkit-scrollbar-track,.modal::-webkit-scrollbar-track,.modal-body::-webkit-scrollbar-track,.modal-layer::-webkit-scrollbar-track,.stk-list::-webkit-scrollbar-track,.panel::-webkit-scrollbar-track,.perm-wrap::-webkit-scrollbar-track,.rl-rows::-webkit-scrollbar-track{
-  background: #F3EFE8; border-radius: 999px;
-}
-.view-pad::-webkit-scrollbar-thumb,.ticket-body::-webkit-scrollbar-thumb,.pgrid-wrap::-webkit-scrollbar-thumb,.modal::-webkit-scrollbar-thumb,.modal-body::-webkit-scrollbar-thumb,.modal-layer::-webkit-scrollbar-thumb,.stk-list::-webkit-scrollbar-thumb,.panel::-webkit-scrollbar-thumb,.perm-wrap::-webkit-scrollbar-thumb,.rl-rows::-webkit-scrollbar-thumb{
-  background: #B8B1A3; border-radius: 999px; border: 2px solid #F3EFE8;
-}
-.view-pad::-webkit-scrollbar-thumb:hover,.ticket-body::-webkit-scrollbar-thumb:hover,.pgrid-wrap::-webkit-scrollbar-thumb:hover,.modal::-webkit-scrollbar-thumb:hover,.modal-body::-webkit-scrollbar-thumb:hover,.modal-layer::-webkit-scrollbar-thumb:hover,.stk-list::-webkit-scrollbar-thumb:hover,.panel::-webkit-scrollbar-thumb:hover,.perm-wrap::-webkit-scrollbar-thumb:hover,.rl-rows::-webkit-scrollbar-thumb:hover{
-  background: #8F8778;
+@media print{
+  #app ::-webkit-scrollbar{display:none!important}
 }
 
 /* the page behind a dialog does not scroll while the dialog is open */
@@ -1634,6 +1637,8 @@ body:has(.install-bar) .login{padding-bottom:56px}
 .sf-links{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px}
 .sf-link{color:#9FB3AD;text-decoration:none;font-size:12px;letter-spacing:.2px;padding:2px 0;border-bottom:1px solid transparent;transition:color .15s,border-color .15s}
 .sf-link:hover,.sf-link:focus-visible{color:#8FE3C9;border-bottom-color:rgba(143,227,201,.45);outline:none}
+.sf-fb{display:inline-flex;align-items:center;gap:6px}
+.sf-fb svg{width:14px;height:14px;flex:none;opacity:.9}
 .sf-credit{color:#8FE3C9;opacity:.85}
 .sf-credit:hover{opacity:1}
 .sf-copy{margin:0;color:#7F918C;font-size:11.5px;letter-spacing:.2px}
