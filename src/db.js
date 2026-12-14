@@ -26,6 +26,7 @@ function open(file) {
   migrateAccounts(db);
   dropWholesalePrices(db);
   migrateCustomerType(db);
+  migrateAuditDetails(db);
   seed(db);
   syncAccountNames(db);
   return db;
@@ -42,6 +43,34 @@ function syncAccountNames(db) {
 }
 
 const now = () => new Date().toISOString();
+
+/* audit_log.details was written as a JSON string inside a JSON column by older call sites, so those
+   rows read back as escaped text. This decodes each affected row exactly one level and writes the
+   single-encoded object back, in place, keeping every value. It is idempotent: after the first run
+   the affected rows are JSON objects, not JSON strings, so a second open selects nothing. A row
+   whose payload is a plain string is left alone, and nothing is ever deleted. */
+function migrateAuditDetails(db) {
+  const cols = db.prepare("SELECT name FROM pragma_table_info('audit_log')").all().map((c) => c.name);
+  if (!cols.includes('details')) return { scanned: 0, migrated: 0 };
+  const rows = db.prepare(`SELECT id, details FROM audit_log
+    WHERE details IS NOT NULL AND json_valid(details) AND json_type(details) = 'text'`).all();
+  const scanned = rows.length;
+  const up = db.prepare('UPDATE audit_log SET details=? WHERE id=?');
+  let migrated = 0;
+  db.transaction(() => {
+    for (const r of rows) {
+      let v = JSON.parse(r.details);
+      for (let i = 0; i < 4 && typeof v === 'string'; i++) {
+        try { v = JSON.parse(v); } catch (e) { break; }
+      }
+      if (!v || typeof v !== 'object') continue;
+      const next = JSON.stringify(v);
+      if (next !== r.details) { up.run(next, r.id); migrated++; }
+    }
+  })();
+  db.__auditDetailsMigration = { scanned, migrated };
+  return { scanned, migrated };
+}
 
 /* Wholesale and half-wholesale prices were removed. Old databases drop the two columns.
    Past invoice lines keep the price they were sold at (unit_price_cents) and their price_level. */

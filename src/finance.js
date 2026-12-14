@@ -49,7 +49,7 @@ function openShift(db, { opening_cash_cents }, user) {
     const id = info.lastInsertRowid;
     db.prepare(`INSERT INTO cashbox_movements (kind, method, amount_cents, ref_type, ref_id, note, user_id, shift_id, created_at)
       VALUES ('opening','cash',?, 'shift', ?, 'رصيد افتتاحي للوردية', ?, ?, ?)`).run(amount, id, user.id, id, ts);
-    audit(db, user, 'shift.open', 'shifts', id, JSON.stringify({ opening_cash_cents: amount }));
+    audit(db, user, 'shift.open', 'shifts', id, { opening_cash_cents: amount });
     return id;
   });
   const id = tx();
@@ -72,7 +72,7 @@ function closeShift(db, { counted_cash_cents, reason }, user) {
   const tx = db.transaction(() => {
     db.prepare(`UPDATE shifts SET status='closed', closed_at=?, counted_cash_cents=?, expected_cash_cents=?, difference_cents=?, difference_reason=?, closed_by=? WHERE id=?`)
       .run(ts, counted, t.expected, diff, reason || null, user.id, sh.id);
-    audit(db, user, 'shift.close', 'shifts', sh.id, JSON.stringify({ expected: t.expected, counted, difference: diff, reason: reason || null }));
+    audit(db, user, 'shift.close', 'shifts', sh.id, { expected: t.expected, counted, difference: diff, reason: reason || null });
   });
   tx();
   return shiftReport(db, sh.id);
@@ -162,7 +162,7 @@ function withdraw(db, { amount_cents, note }, user) {
   if (amount <= 0) return { ok: false, error: 'المبلغ لازم يكون أكبر من صفر' };
   if (!note || !String(note).trim()) return { ok: false, error: 'سبب السحب مطلوب' };
   const id = cashMove(db, { kind: 'withdrawal', method: 'cash', amount_cents: -amount, note }, user);
-  audit(db, user, 'cash.withdraw', 'cashbox_movements', id, JSON.stringify({ amount_cents: amount, note }));
+  audit(db, user, 'cash.withdraw', 'cashbox_movements', id, { amount_cents: amount, note });
   return { ok: true, id };
 }
 
@@ -170,7 +170,7 @@ function deposit(db, { amount_cents, note }, user) {
   const amount = money(amount_cents);
   if (amount <= 0) return { ok: false, error: 'المبلغ لازم يكون أكبر من صفر' };
   const id = cashMove(db, { kind: 'deposit', method: 'cash', amount_cents: amount, note }, user);
-  audit(db, user, 'cash.deposit', 'cashbox_movements', id, JSON.stringify({ amount_cents: amount, note: note || null }));
+  audit(db, user, 'cash.deposit', 'cashbox_movements', id, { amount_cents: amount, note: note || null });
   return { ok: true, id };
 }
 
@@ -227,7 +227,7 @@ function deleteExpenseCategory(db, id, user) {
   const old = db.prepare('SELECT * FROM expense_categories WHERE id=?').get(id);
   if (!old) return { ok: false, error: 'التصنيف مش موجود' };
   db.prepare('DELETE FROM expense_categories WHERE id=?').run(id);
-  audit(db, user, 'expense_category.delete', 'expense_categories', id, JSON.stringify({ name: old.name }));
+  audit(db, user, 'expense_category.delete', 'expense_categories', id, { name: old.name });
   return { ok: true };
 }
 
@@ -244,7 +244,7 @@ function createExpense(db, e, user) {
       VALUES (?,?,?,?,?,?,?,?)`).run(cat.id, amount, method, e.note || null, user.id, ts, spent_at, shiftIdFor(db, user));
     const id = info.lastInsertRowid;
     if (method === 'cash') cashMove(db, { kind: 'expense', method: 'cash', amount_cents: -amount, note: 'مصروف: ' + cat.name + (e.note ? ' — ' + e.note : ''), ref_type: 'expense', ref_id: id }, user);
-    audit(db, user, 'expense.create', 'expenses', id, JSON.stringify({ category: cat.name, amount_cents: amount, method, spent_at }));
+    audit(db, user, 'expense.create', 'expenses', id, { category: cat.name, amount_cents: amount, method, spent_at });
     return id;
   });
   return { ok: true, id: tx() };
@@ -260,9 +260,9 @@ function updateExpense(db, e, user) {
   const method = ['cash', 'wallet'].includes(e.method) ? e.method : old.method;
   db.prepare('UPDATE expenses SET category_id=?, amount_cents=?, method=?, note=?, spent_at=?, edited_by=? WHERE id=?')
     .run(cat.id, amount, method, e.note === undefined ? old.note : e.note, (e.spent_at || old.spent_at), user.id, old.id);
-  audit(db, user, 'expense.update', 'expenses', old.id, JSON.stringify({
+  audit(db, user, 'expense.update', 'expenses', old.id, {
     old: { category_id: old.category_id, amount_cents: old.amount_cents, method: old.method, note: old.note, spent_at: old.spent_at },
-    new: { category_id: cat.id, amount_cents: amount, method, note: e.note === undefined ? old.note : e.note, spent_at: e.spent_at || old.spent_at } }));
+    new: { category_id: cat.id, amount_cents: amount, method, note: e.note === undefined ? old.note : e.note, spent_at: e.spent_at || old.spent_at } });
   return { ok: true, id: old.id };
 }
 
@@ -302,8 +302,8 @@ function createCustomerPayment(db, p, user) {
     db.prepare('UPDATE customers SET balance_cents = balance_cents - ? WHERE id=?').run(amount, cust.id);
     if (method === 'cash') cashMove(db, { kind: 'collection', method: 'cash', amount_cents: amount, note: 'تحصيل من ' + cust.name + ' — ' + number, ref_type: 'customer_payment', ref_id: id }, user);
     else cashMove(db, { kind: 'collection', method, amount_cents: amount, note: 'تحصيل من ' + cust.name + ' — ' + number, ref_type: 'customer_payment', ref_id: id }, user);
-    audit(db, user, 'customer.payment', 'customers', cust.id, JSON.stringify({ number, amount_cents: amount, method,
-      old_balance: cust.balance_cents, new_balance: cust.balance_cents - amount }));
+    audit(db, user, 'customer.payment', 'customers', cust.id, { number, amount_cents: amount, method,
+      old_balance: cust.balance_cents, new_balance: cust.balance_cents - amount });
     return id;
   });
   const id = tx();
@@ -514,7 +514,9 @@ function listAudit(db, f = {}) {
       AND ($q='' OR a.action LIKE '%'||$q||'%' OR COALESCE(a.entity,'') LIKE '%'||$q||'%'
            OR COALESCE(u.name,'') LIKE '%'||$q||'%' OR COALESCE(a.details,'') LIKE '%'||$q||'%')
     ORDER BY a.id DESC LIMIT 800`).all({ from: f.from || '', to: f.to || '', q: f.q || '' });
-  return { ok: true, rows };
+  /* details_obj is the payload as an object, so the screen never parses JSON itself and a
+     double-encoded legacy row reads the same as a new one. `details` stays as the raw column. */
+  return { ok: true, rows: rows.map((r) => ({ ...r, details_obj: S.parseDetails(r.details) })) };
 }
 
 module.exports = {

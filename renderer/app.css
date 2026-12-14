@@ -1414,3 +1414,34 @@ body:has(.modal-layer:not([hidden])) .view-pad{overflow:hidden}
 /* The login page keeps the CORTX credit line under the panel, so the shell leaves room for it
    instead of filling the whole viewport. */
 .login-shell{min-height:calc(100vh - 40px);min-height:calc(100dvh - 40px)}
+
+/* ================= batch 7: the audit log reads like a sentence, payload on demand ================= */
+.audit-item{border-bottom:1px solid var(--line-2)}
+.audit-item:last-child{border-bottom:0}
+.audit-item .audit-row{border-bottom:0;cursor:pointer}
+.audit-item .audit-row:hover{background:#FCFAF6}
+.audit-row.is-open{background:#FBF7EF}
+.audit-details{display:flex;align-items:center;gap:8px;min-width:0}
+.audit-sum{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-2)}
+.audit-toggle{flex:none;font-size:10.5px;color:var(--brand-2);border:1px solid #F2D4A6;background:var(--brand-soft);border-radius:7px;padding:1px 7px}
+.audit-row.is-open .audit-toggle{background:var(--charcoal);border-color:var(--charcoal);color:#F7C27A}
+.audit-more{background:#FCFAF5;border-top:1px dashed #E7E1D5;padding:10px 20px 14px}
+.audit-more-head{display:flex;flex-wrap:wrap;gap:14px;font-size:11.5px;color:var(--muted);margin-bottom:8px}
+.audit-more-head span:first-child{color:var(--ink-2);font-weight:600}
+.audit-more-grid{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:12px}
+.audit-more-grid .k{color:var(--muted);white-space:nowrap}
+.audit-more-grid .v{color:var(--ink-2);word-break:break-word}
+
+/* ================= batch 8: one vertical scroller, whatever the window ================= */
+/* Below 920px the shell stacks (rail on top, ticket under the grid). The stacked layout was a
+   fixed-height grid with overflow:hidden, so the ticket and any long page sat below the fold with
+   nothing to scroll: the app itself becomes the scroller for that layout. */
+@media (max-width:920px){
+  /* the ticket goes back to a bottom sheet with its own scroll, so the pay button is always on
+     screen and the grid keeps the room above it instead of pushing the ticket under the fold */
+  .ticket{position:fixed!important;inset:auto 0 0 0!important;height:auto!important;max-height:min(62dvh,320px);
+    min-height:0!important;display:flex!important;flex-direction:column;z-index:30;
+    border-radius:18px 18px 0 0;box-shadow:0 -20px 40px -20px rgba(21,23,28,.35)}
+  .ticket-body{max-height:none;min-height:0}
+  .pgrid-wrap{padding-bottom:calc(min(62dvh,320px) + 16px)}
+}

@@ -8,9 +8,40 @@ const getSetting = (db, key, dflt) => {
 };
 const settingsAll = (db) => Object.fromEntries(db.prepare('SELECT key, value FROM settings').all().map((r) => [r.key, r.value]));
 
+/* audit_log.details holds ONE level of JSON: a plain object written as a single JSON string.
+   Older code handed `audit` an already-stringified payload, so those rows ended up with a JSON
+   string inside the JSON column and read back as escaped text. `encodeDetails` normalises whatever
+   it is given to a single encoding, so new rows are always one level deep. */
+function encodeDetails(details) {
+  if (details === null || details === undefined) return null;
+  let v = details;
+  for (let i = 0; i < 4 && typeof v === 'string'; i++) {
+    const text = v.trim();
+    if (!text) return null;
+    try { v = JSON.parse(text); } catch (e) { return JSON.stringify({ text: v }); }
+  }
+  if (typeof v === 'string') return JSON.stringify({ text: v });
+  try { return JSON.stringify(v); } catch (e) { return null; }
+}
+
+/* The read side. Returns the stored payload as an object, decoding a double-encoded legacy row
+   once so old history reads like new history. Never throws: a row that is not JSON comes back as
+   { text: <raw> } and an empty row as null. */
+function parseDetails(raw) {
+  if (raw === null || raw === undefined) return null;
+  let v = raw;
+  for (let i = 0; i < 4 && typeof v === 'string'; i++) {
+    const text = v.trim();
+    if (!text) return null;
+    try { v = JSON.parse(text); } catch (e) { return { text: String(raw) }; }
+  }
+  if (v && typeof v === 'object') return v;
+  return { text: String(v) };
+}
+
 function audit(db, user, action, entity, entityId, details) {
   db.prepare('INSERT INTO audit_log (user_id, action, entity, entity_id, details, created_at) VALUES (?,?,?,?,?,?)')
-    .run(user ? user.id : null, action, entity || null, entityId || null, details ? JSON.stringify(details) : null, now());
+    .run(user ? user.id : null, action, entity || null, entityId || null, encodeDetails(details), now());
 }
 
 /* ---------------- products ---------------- */
@@ -442,8 +473,9 @@ function dashboard(db) {
   const stagnant = q(`SELECT COUNT(*) n FROM products p WHERE p.is_active=1 AND NOT EXISTS (
       SELECT 1 FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id
       WHERE l.product_id=p.id AND i.status='committed' AND i.created_at >= ?)`, cutoff);
-  const latest = db.prepare(`SELECT a.created_at, a.action, a.details, u.name AS user_name FROM audit_log a
-    LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id DESC LIMIT 8`).all();
+  const latest = db.prepare(`SELECT a.created_at, a.action, a.entity, a.entity_id, a.details, u.name AS user_name FROM audit_log a
+    LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id DESC LIMIT 8`).all()
+    .map((r) => ({ ...r, details_obj: parseDetails(r.details) }));
   return {
     sales_cents: sales.t, sales_count: sales.n,
     profit_cents: sales.t - salesCost.c - expenses.t,
@@ -1028,4 +1060,4 @@ function resetUserPassword(db, p, actor) {
   audit(db, actor, 'user.password_reset', 'user', u.id, { email: u.email });
   return { ok: true };
 }
-Object.assign(module.exports, { listUsers, saveUser, resetUserPassword });
+Object.assign(module.exports, { listUsers, saveUser, resetUserPassword, audit, encodeDetails, parseDetails });

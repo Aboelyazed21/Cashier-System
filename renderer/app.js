@@ -48,7 +48,42 @@
   };
   const PLACEHOLDER = '<svg viewBox="0 0 24 24" fill="none"><path d="M12 3.2 20.4 7.6v8.8L12 20.8 3.6 16.4V7.6L12 3.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M3.6 7.6 12 12l8.4-4.4M12 12v8.8" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" opacity=".6"/></svg>';
   const LEVEL_LABEL = { retail: 'قطاعي', half: 'قطاعي', whole: 'قطاعي' }; // retail only
-  const ACTION_LABEL = { 'invoice.create':'فاتورة بيع', 'invoice.cancel':'إلغاء فاتورة', 'product.create':'إضافة منتج', 'product.update':'تعديل منتج', 'product.deactivate':'تعطيل منتج', 'product.activate':'تفعيل منتج', 'discount.override':'موافقة خصم', 'credit.override':'موافقة تجاوز حد ائتماني', 'settings.update':'تعديل إعدادات', 'category.create':'إضافة تصنيف', 'category.update':'تعديل تصنيف', 'category.delete':'حذف تصنيف', 'stock.adjust':'تسوية مخزون', 'customer.create':'إضافة عميل', 'customer.update':'تعديل عميل' };
+  /* Every action the backend writes, in Arabic. The dashboard panel and the audit screen share this
+     map, so a new action shows a real label in both places instead of a dotted key. */
+  const ACTION_LABEL = {
+    'invoice.create': 'فاتورة بيع', 'invoice.cancel': 'إلغاء فاتورة', 'discount.override': 'موافقة على خصم',
+    'credit.override': 'موافقة على تجاوز حد الآجل', 'sale.return': 'مرتجع بيع', 'exchange.create': 'استبدال صنف',
+    'product.create': 'إضافة منتج', 'product.update': 'تعديل منتج', 'product.deactivate': 'تعطيل منتج',
+    'product.activate': 'تفعيل منتج', 'products.import': 'استيراد منتجات', 'stock.adjust': 'تسوية مخزون',
+    'stocktake.approve': 'اعتماد جرد',
+    'purchase.create': 'فاتورة شراء', 'purchase.return': 'مرتجع شراء',
+    'supplier.create': 'إضافة مورد', 'supplier.update': 'تعديل مورد', 'supplier.delete': 'حذف مورد', 'supplier.payment': 'سداد مورد',
+    'customer.create': 'إضافة عميل', 'customer.update': 'تعديل عميل', 'customer.delete': 'حذف عميل', 'customer.payment': 'تحصيل من عميل',
+    'category.create': 'إضافة تصنيف', 'category.update': 'تعديل تصنيف', 'category.delete': 'حذف تصنيف',
+    'expense.create': 'إضافة مصروف', 'expense.update': 'تعديل مصروف',
+    'expense_category.create': 'إضافة تصنيف مصروف', 'expense_category.update': 'تعديل تصنيف مصروف',
+    'expense_category.delete': 'حذف تصنيف مصروف',
+    'shift.open': 'فتح وردية', 'shift.close': 'إغلاق وردية',
+    'cash.withdraw': 'سحب من الخزينة', 'cash.deposit': 'إيداع في الخزينة',
+    'settings.update': 'تعديل إعدادات', 'user.create': 'إضافة مستخدم', 'user.password_reset': 'تغيير كلمة سر مستخدم',
+  };
+  const DETAIL_KEY_LABEL = {
+    number: 'الرقم', total: 'الإجمالي', amount_cents: 'المبلغ', method: 'طريقة الدفع', note: 'ملاحظة',
+    reason: 'السبب', name: 'الاسم', old: 'قبل', new: 'بعد', old_balance: 'الرصيد قبل', new_balance: 'الرصيد بعد',
+    expected: 'المتوقع', counted: 'المعدود', difference: 'الفرق', opening_cash_cents: 'رصيد بداية الوردية',
+    category: 'التصنيف', spent_at: 'التاريخ', qty_milli: 'الكمية', product: 'المنتج', supplier: 'المورد',
+    customer: 'العميل', phone: 'الهاتف', address: 'العنوان', sku: 'الكود', credit_limit_cents: 'حد الآجل',
+    type: 'النوع', price: 'السعر', barcode: 'الباركود', imported: 'عدد المستورد', skipped: 'تم تخطيه',
+    errors: 'أخطاء', items: 'الأصناف', shift: 'الوردية', user: 'المستخدم', role: 'الصلاحية', email: 'الإيميل',
+    key: 'الإعداد', value: 'القيمة', text: 'نص', lines: 'البنود', payment: 'الدفع', entity: 'السجل',
+  };
+  const ENTITY_LABEL = {
+    invoice: 'فاتورة', invoices: 'فاتورة', product: 'منتج', products: 'منتج', customer: 'عميل', customers: 'عميل',
+    supplier: 'مورد', suppliers: 'مورد', expense: 'مصروف', expenses: 'مصروف', category: 'تصنيف', categories: 'تصنيف',
+    expense_categories: 'تصنيف مصروف', purchase: 'فاتورة شراء', purchases: 'فاتورة شراء', shift: 'وردية', shifts: 'وردية',
+    cashbox_movements: 'حركة خزينة', settings: 'إعدادات', users: 'مستخدم', stocktake: 'جرد', sale_returns: 'مرتجع بيع',
+    customer_payments: 'تحصيل', supplier_payments: 'سداد', stock_movements: 'حركة مخزون',
+  };
   const METHOD_LABEL = { cash: 'كاش', card: 'كارت', credit: 'آجل', mixed: 'مختلط' };
   const ROLE_LABEL = { admin: 'مدير المحل', cashier: 'كاشير' };
   const NAV_ROLES = { dashboard: ['admin'], purchases: ['admin'], suppliers: ['admin'], returns: ['admin'],
@@ -445,18 +480,81 @@
         <div class="rtable-head" style="grid-template-columns:1.1fr 1fr 1.2fr 2fr"><span>الوقت</span><span>المستخدم</span><span>العملية</span><span>التفاصيل</span></div>
         ${(d.latest || []).map((a) => `<div class="rtable-row" style="grid-template-columns:1.1fr 1fr 1.2fr 2fr">
           <span class="n">${dtime(a.created_at)}</span><span>${esc(a.user_name || '')}</span><span class="strong">${esc(ACTION_LABEL[a.action] || a.action)}</span>
-          <span class="n" style="text-align:start;color:var(--muted)">${esc(detailText(a))}</span></div>`).join('') || '<div class="empty-note">مفيش عمليات لسه</div>'}
+          <span class="n" style="text-align:start;color:var(--muted)">${esc(auditSummary(a))}</span></div>`).join('') || '<div class="empty-note">مفيش عمليات لسه</div>'}
       </div>`;
   };
 
-  const detailText = (a) => {
-    try {
-      const d = JSON.parse(a.details || '{}');
-      if (d.number) return 'فاتورة ' + d.number + ' — ' + money(d.total || 0) + ' ج.م';
-      if (d.name) return d.name;
-      if (d.reason) return 'السبب: ' + d.reason;
-      return Object.entries(d).map(([k, v]) => k + ': ' + v).join(' · ').slice(0, 80);
-    } catch (e) { return ''; }
+  /* audit_log.details comes back as an object from the backend (`details_obj`), already decoded one
+     level even for old double-encoded rows. The fallback below keeps an older server working. */
+  const auditObj = (a) => {
+    if (a && a.details_obj && typeof a.details_obj === 'object') return a.details_obj;
+    let v = a && a.details;
+    for (let i = 0; i < 4 && typeof v === 'string'; i++) {
+      const text = String(v).trim();
+      if (!text) return null;
+      try { v = JSON.parse(text); } catch (e) { return { text: String(a.details) }; }
+    }
+    return v && typeof v === 'object' ? v : (v == null ? null : { text: String(v) });
+  };
+  const actionLabel = (a) => ACTION_LABEL[a.action] || String(a.action || '').replace(/[._]/g, ' ');
+  const detailValue = (k, v) => {
+    if (v === null || v === undefined || v === '') return '—';
+    if (typeof v === 'object') return JSON.stringify(v);
+    if (/_cents$/.test(k) && !isNaN(Number(v))) return money(Number(v)) + ' ج.م';
+    if (/_milli$/.test(k) && !isNaN(Number(v))) return qty(Number(v));
+    if (k === 'method' && METHOD_LABEL[v]) return METHOD_LABEL[v];
+    return String(v);
+  };
+  const detailPairs = (a) => {
+    const d = auditObj(a);
+    if (!d) return [];
+    return Object.entries(d).map(([k, v]) => ({ key: k, label: DETAIL_KEY_LABEL[k] || k.replace(/_/g, ' '), value: detailValue(k, v) }));
+  };
+  /* One line a person can read: what happened, on which record, and the number that matters. */
+  const auditSummary = (a) => {
+    const d = auditObj(a) || {};
+    const num = d.number ? String(d.number) : '';
+    const money_ = (v) => money(Number(v || 0)) + ' ج.م';
+    switch (a.action) {
+      case 'invoice.create': return 'فاتورة بيع' + (num ? ' ' + num : '') + (d.total != null ? ' بإجمالي ' + money_(d.total) : '');
+      case 'invoice.cancel': return 'إلغاء فاتورة' + (num ? ' ' + num : '') + (d.reason ? ' — السبب: ' + d.reason : '');
+      case 'discount.override': return 'موافقة على خصم' + (d.amount_cents != null ? ' ' + money_(d.amount_cents) : '');
+      case 'credit.override': return 'موافقة على آجل' + (d.amount_cents != null ? ' ' + money_(d.amount_cents) : '');
+      case 'customer.payment':
+      case 'supplier.payment': {
+        const who = d.customer || d.supplier || '';
+        return (a.action === 'customer.payment' ? 'تحصيل' : 'سداد') + (who ? ' من ' + who : '') + (d.amount_cents != null ? ' ' + money_(d.amount_cents) : '') + (d.method ? ' ' + (METHOD_LABEL[d.method] || d.method) : '');
+      }
+      case 'expense.create':
+      case 'expense.update': return (d.category ? d.category + ' — ' : '') + (d.amount_cents != null ? money_(d.amount_cents) : 'مصروف');
+      case 'cash.deposit':
+      case 'cash.withdraw': return (a.action === 'cash.deposit' ? 'إيداع ' : 'سحب ') + (d.amount_cents != null ? money_(d.amount_cents) : '') + (d.note ? ' — ' + d.note : '');
+      case 'shift.open': return 'فتح وردية' + (d.opening_cash_cents != null ? ' برصيد ' + money_(d.opening_cash_cents) : '');
+      case 'shift.close': return 'إغلاق وردية' + (d.counted != null ? ' — المعدود ' + money_(d.counted) + '، الفرق ' + money_(d.difference) : '');
+      case 'products.import': return 'استيراد ' + (d.imported != null ? d.imported + ' صنف' : 'منتجات');
+      case 'settings.update': {
+        const keys = Object.keys(d).filter((k) => k !== 'text');
+        return keys.length ? 'تعديل: ' + keys.slice(0, 3).join('، ') : 'تعديل إعدادات';
+      }
+      case 'stock.adjust': return (d.product ? d.product + ' — ' : '') + (d.qty_milli != null ? qty(d.qty_milli) : 'تسوية مخزون');
+      default: break;
+    }
+    if (d.name) return String(d.name);
+    if (d.reason) return 'السبب: ' + d.reason;
+    if (d.text) return String(d.text);
+    const pairs = detailPairs(a).filter((p) => p.key !== 'text').slice(0, 3);
+    if (pairs.length) return pairs.map((p) => p.label + ': ' + p.value).join(' · ');
+    return actionLabel(a);
+  };
+  /* The row's full payload, reachable under the summary instead of dumped into the column. */
+  const auditDetailHtml = (a) => {
+    const pairs = detailPairs(a);
+    const ent = a.entity ? (ENTITY_LABEL[a.entity] || a.entity) + (a.entity_id ? ' #' + a.entity_id : '') : '';
+    const head = `<div class="audit-more-head"><span>${esc(actionLabel(a))}</span>${ent ? `<span>${esc(ent)}</span>` : ''}<span>${esc(a.user_name || '—')}</span><span class="n">${dtime(a.created_at)}</span></div>`;
+    const body = pairs.length
+      ? `<div class="audit-more-grid">${pairs.map((p) => `<span class="k">${esc(p.label)}</span><span class="v">${esc(p.value)}</span>`).join('')}</div>`
+      : '<div class="empty-note" style="padding:8px 0">مفيش تفاصيل محفوظة للعملية دي</div>';
+    return `<div class="audit-more" hidden>${head}${body}</div>`;
   };
 
   /* ---------- invoices ---------- */
@@ -1243,7 +1341,6 @@
 
   /* ================= phase 3: shifts, cashbox, expenses, reports, audit ================= */
   const fmt = (c) => money(c || 0);
-  const parseMaybe = (v) => { if (!v) return ''; try { const o = JSON.parse(v); return typeof o === 'string' ? o : JSON.stringify(o); } catch (e) { return String(v); } };
   const csvCell = (v) => '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"';
 
   /* ---------- shifts ---------- */
@@ -1511,13 +1608,6 @@
   const auditState = { from: '', to: '', q: '' };
   const renderAudit = async () => {
     const r = await api('audit.list', auditState);
-    const ACTION_LABEL2 = { 'invoice.create': 'فاتورة', 'invoice.cancel': 'إلغاء فاتورة', 'discount.override': 'موافقة خصم',
-      'credit.override': 'موافقة آجل', 'product.save': 'تعديل منتج', 'product.create': 'إضافة منتج', 'product.setActive': 'تعطيل منتج',
-      'stock.adjust': 'تعديل مخزون', 'stocktake.create': 'جرد', 'expense.create': 'إضافة مصروف', 'expense.update': 'تعديل مصروف',
-      'expense_category.create': 'تصنيف مصروف', 'expense_category.update': 'تعديل تصنيف', 'expense_category.delete': 'حذف تصنيف',
-      'customer.payment': 'تحصيل من عميل', 'shift.open': 'فتح وردية', 'shift.close': 'إغلاق وردية',
-      'cash.withdraw': 'سحب من الخزينة', 'cash.deposit': 'إيداع في الخزينة', 'settings.update': 'تعديل إعدادات',
-      'purchase.create': 'فاتورة شراء', 'supplier.pay': 'سداد مورد', 'sale_return.create': 'مرتجع بيع', 'purchase.return': 'مرتجع شراء' };
     $('#audPad').innerHTML = `
       <div class="mhead"><div><h3 style="margin:0">سجل التدقيق</h3><p class="pane-hint">${r.rows.length} سجل — السجل للقراءة فقط، مفيش تعديل ولا حذف من الشاشة</p></div></div>
       <div class="rep-bar">
@@ -1528,14 +1618,30 @@
       </div>
       <div class="panel" style="margin-top:12px">
         <div class="rtable-head" style="grid-template-columns:.6fr 1fr 1.1fr 1.6fr 1fr"><span>#</span><span>المستخدم</span><span>العملية</span><span>التفاصيل</span><span>الوقت</span></div>
-        ${r.rows.map((a) => `<div class="rtable-row" style="grid-template-columns:.6fr 1fr 1.1fr 1.6fr 1fr">
-          <span class="n">${a.id}</span><span>${esc(a.user_name || '—')}</span><span>${esc(ACTION_LABEL2[a.action] || a.action)}</span>
-          <span class="audit-details">${esc(parseMaybe(a.details))}</span><span class="n">${dtime(a.created_at)}</span></div>`).join('') || '<div class="empty-note">مفيش سجلات</div>'}
+        ${r.rows.map((a) => `<div class="audit-item">
+          <div class="rtable-row audit-row" style="grid-template-columns:.6fr 1fr 1.1fr 1.6fr 1fr" data-audit="${a.id}">
+            <span class="n">${a.id}</span><span>${esc(a.user_name || '—')}</span><span class="strong">${esc(actionLabel(a))}</span>
+            <span class="audit-details"><span class="audit-sum">${esc(auditSummary(a))}</span><span class="audit-toggle">التفاصيل</span></span>
+            <span class="n">${dtime(a.created_at)}</span></div>
+          ${auditDetailHtml(a)}</div>`).join('') || '<div class="empty-note">مفيش سجلات</div>'}
       </div>`;
     $('#audRun').onclick = () => {
       auditState.from = $('#audFrom').value; auditState.to = $('#audTo').value ? $('#audTo').value + 'T23:59:59' : '';
       auditState.q = $('#audQ').value; renderAudit();
     };
+    /* bound once: renderAudit re-renders the panel on every search, and a listener added each time
+       would toggle the row twice per click and never open it */
+    if (!$('#audPad').dataset.bound) {
+      $('#audPad').dataset.bound = '1';
+      $('#audPad').addEventListener('click', (e) => {
+        const row = e.target.closest('.audit-row');
+        if (!row) return;
+        const more = row.parentElement.querySelector('.audit-more');
+        if (!more) return;
+        more.hidden = !more.hidden;
+        row.classList.toggle('is-open', !more.hidden);
+      });
+    }
   };
 
   /* ---------- collections (cashier + admin) ---------- */
