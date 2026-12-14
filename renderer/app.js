@@ -143,6 +143,62 @@
   };
   wireLoginFooter();
 
+  /* The install pill on the login page used to be a button that did nothing. It now runs the real
+     install flow: the prompt captured by the service-worker script is fired on the press, the person's
+     answer is reported, and when the browser cannot install the app the button says so instead of
+     staying silent. */
+  const wireInstallPill = () => {
+    const pill = $('#loginInstall');
+    if (!pill || pill.dataset.wired) return;
+    pill.dataset.wired = '1';
+    const api = () => window.ibInstall || null;
+    const paint = () => {
+      const a = api();
+      pill.hidden = !!(a && a.installed && a.installed());
+      pill.dataset.ready = a && a.canInstall && a.canInstall() ? '1' : '0';
+      pill.title = pill.dataset.ready === '1' ? 'تثبيت البرنامج على الجهاز' : 'المتصفح مش بيعرض تثبيت دلوقتي';
+    };
+    paint();
+    window.addEventListener('beforeinstallprompt', () => setTimeout(paint, 0));
+    window.addEventListener('appinstalled', () => { paint(); toast('تم تثبيت البرنامج على الجهاز'); });
+    pill.addEventListener('click', async () => {
+      const a = api();
+      if (!a || !a.canInstall()) {
+        toast('المتصفح ده مش بيعرض تثبيت للبرنامج. افتح الموقع من Chrome أو Edge على الكمبيوتر، وبعدين من قائمة المتصفح اختار «تثبيت التطبيق»', true);
+        return;
+      }
+      pill.disabled = true;
+      const outcome = await a.prompt();
+      pill.disabled = false;
+      paint();
+      if (outcome === 'accepted') toast('تم تثبيت البرنامج على الجهاز');
+      else if (outcome === 'dismissed') toast('التثبيت اتلغى');
+      else toast('المتصفح ماردّش على طلب التثبيت', true);
+    });
+  };
+  wireInstallPill();
+
+  /* three login directions live in the build at once, chosen by ?design=a|b|c, so a pick can be shipped
+     by changing one default rather than by merging a design back in. The markup is shared; only the
+     stylesheet of the chosen direction applies. */
+  const loginDesign = () => {
+    const screen = $('#loginScreen');
+    if (!screen) return;
+    const wanted = (new URLSearchParams(location.search).get('design') || '').toLowerCase();
+    const design = ['a', 'a2', 'b', 'c'].includes(wanted) ? wanted : 'a';
+    screen.dataset.design = design;
+    document.documentElement.dataset.loginDesign = design;
+    /* A2 puts the three features in a row under the card instead of a list on the panel, so the row
+       is moved there rather than duplicated in the markup */
+    const feats = screen.querySelector('.login-side .login-feats');
+    const card = screen.querySelector('.login-card');
+    if (feats && card) {
+      if (design === 'a2') { if (card.nextElementSibling !== feats) card.after(feats); }
+      else { const side = screen.querySelector('.login-side-inner'); if (side && feats.parentElement !== side) side.appendChild(feats); }
+    }
+  };
+  loginDesign();
+
   const startAuthed = async () => {
     $('#ticketCashier').textContent = state.user.name;
     $('#railUser').textContent = (state.user.name || '').split(' ')[0];

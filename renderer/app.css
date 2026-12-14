@@ -1646,3 +1646,147 @@ body:has(.install-bar) .login{padding-bottom:56px}
   .sf-inner{justify-content:center;text-align:center;row-gap:8px}
   .sf-links{gap:4px 14px;justify-content:center}
 }
+
+/* ============================================================================
+   Three login directions, all in the build at once. The markup is shared; the
+   page picks one with ?design=a|b|c (default a). Nothing here animates.
+   ============================================================================ */
+.login-display,.login-photo-strip,.login-side-facts,.login-side-note{display:none}
+
+/* ---------- A: refined current. Same workshop photo and cream card, but a real type scale, ----------
+   tighter optical spacing, one accent used with restraint, softer elevation, and both halves sitting
+   on the same 8px grid so the panel and the card read as one composition. */
+.login[data-design="a"] .login-side-inner{gap:22px;max-width:520px}
+.login[data-design="a"] .login-logo{width:52px;height:52px;margin-bottom:26px}
+.login[data-design="a"] .login-tagline{font-size:13.5px;letter-spacing:.6px;color:#D9CEC1}
+.login[data-design="a"] .login-feats{gap:14px}
+.login[data-design="a"] .login-feats li{font-size:14px;letter-spacing:.1px}
+.login[data-design="a"] .login-card{padding:34px 32px 26px;border-radius:24px;box-shadow:0 22px 60px -28px rgba(0,0,0,.55),0 1px 0 rgba(255,255,255,.6) inset}
+.login[data-design="a"] .login-card-head{gap:4px;margin-bottom:22px}
+.login[data-design="a"] .login-kicker{font-size:11px;letter-spacing:1.4px;text-transform:none;color:#9A8F80}
+.login[data-design="a"] .login-title{font-size:26px;letter-spacing:-.6px;line-height:1.15}
+.login[data-design="a"] .login-sub{font-size:13px;color:#8A8175;margin-top:2px}
+.login[data-design="a"] .login-fld{margin-bottom:14px}
+.login[data-design="a"] .login-fld>span{font-size:12px;letter-spacing:.2px;color:#8A8175}
+.login[data-design="a"] .login-input{height:48px;border-radius:12px;border-color:#E2D9CB}
+.login[data-design="a"] #loginBtn{height:48px;border-radius:12px;font-size:15px;letter-spacing:.2px}
+.login[data-design="a"] .login-remember{font-size:12.5px;color:#7C7368}
+
+/* ---------- B: dark premium. Charcoal and warm gold, the type carries the page, a hairline rule ----------
+   system, the card as glass, and the rocket mark used as a brand device rather than a badge. */
+.login[data-design="b"]{background:radial-gradient(900px 520px at 78% 8%,#1B1A17 0%,rgba(27,26,23,0) 62%),linear-gradient(160deg,#0C0B0A 0%,#161513 58%,#0B0A09 100%)}
+.login[data-design="b"] .login-side-scrim,.login[data-design="b"] .login-bg-photo{display:none}
+.login[data-design="b"] .login-side{background:#0C0B0A}
+.login[data-design="b"] .login-logo{display:none}
+.login[data-design="b"] .login-side-inner{display:flex;flex-direction:column;justify-content:center}
+.login[data-design="b"] .login-brandname{display:flex}
+.login[data-design="b"] .login-tagline{margin-top:2px}
+.login[data-design="b"] .login-side{border-inline-end:1px solid rgba(214,176,110,.14);padding:44px 56px}
+.login[data-design="b"] .login-side-inner{gap:22px;max-width:560px}
+.login[data-design="b"] .login-logo{width:64px;height:64px;margin-bottom:30px;filter:drop-shadow(0 12px 26px rgba(0,0,0,.5))}
+.login[data-design="b"] .login-display{display:block;font-size:clamp(34px,3.4vw,52px);line-height:1.12;font-weight:800;letter-spacing:-1.2px;color:#F7F1E6;margin:0 0 4px}
+.login[data-design="b"] .login-display::after{content:"";display:block;width:72px;height:2px;margin-top:18px;background:linear-gradient(90deg,#D6B06E,rgba(214,176,110,0))}
+.login[data-design="b"] .login-tagline{font-size:14px;color:#B8A98F;letter-spacing:.4px}
+.login[data-design="b"] .login-dash{background:rgba(214,176,110,.5)}
+.login[data-design="b"] .login-feats{gap:0;border-top:1px solid rgba(255,255,255,.08)}
+.login[data-design="b"] .login-feats li{padding:13px 0;border-bottom:1px solid rgba(255,255,255,.08);font-size:14px;color:#CFC5B4}
+.login[data-design="b"] .login-feat-ico{background:transparent;border:0;color:#D6B06E;width:22px}
+.login[data-design="b"] .login-main{padding:56px 40px}
+.login[data-design="b"] .login-card{background:rgba(24,23,21,.62);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.1);border-radius:18px;box-shadow:0 30px 70px -34px #000;color:#F2ECE1}
+.login[data-design="b"] .login-card-mark{background:rgba(214,176,110,.12);color:#D6B06E;border-radius:10px}
+.login[data-design="b"] .login-kicker{color:#9C9384;letter-spacing:1.2px;font-size:10.5px}
+.login[data-design="b"] .login-title{color:#FBF6EC;font-size:24px;letter-spacing:-.4px}
+.login[data-design="b"] .login-sub{color:#9C9384;font-size:12.5px}
+.login[data-design="b"] .login-fld>span{color:#A79D8D}
+.login[data-design="b"] .login-input{background:#100F0E;border-color:rgba(255,255,255,.2);color:#F2ECE1;border-radius:10px;height:46px;box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 1px 0 rgba(0,0,0,.4)}
+.login[data-design="b"] .login-input:focus-within{border-color:rgba(214,176,110,.62);box-shadow:0 0 0 3px rgba(214,176,110,.14)}
+.login[data-design="b"] .login-input svg{color:#8C8375}
+.login[data-design="b"] .login-side-inner{flex:1 1 auto;min-height:0}
+.login[data-design="b"] .login-side-actions{padding:0 56px 18px}
+.login[data-design="b"] .login-side-note{display:block;margin:auto 0 0;padding-top:16px;border-top:1px solid rgba(255,255,255,.08);font-size:12.5px;line-height:1.6;color:#8C8375;letter-spacing:.2px}
+.login[data-design="b"] .login-input input{color:#F2ECE1}
+.login[data-design="b"] .login-input input::placeholder{color:#6F6a60}
+.login[data-design="b"] .login-remember{color:#A79D8D}
+.login[data-design="b"] #loginBtn{background:linear-gradient(180deg,#D6B06E,#B98F49);color:#1A1509;border-radius:10px;height:46px;font-weight:700;letter-spacing:.2px;box-shadow:0 10px 22px -12px rgba(185,143,73,.95)}
+.login[data-design="b"] .site-footer .sf-inner{background:rgba(255,255,255,.03);border-color:rgba(214,176,110,.16);border-radius:12px}
+.login[data-design="b"] .sf-credit{color:#D6B06E}
+
+/* ---------- C: minimal light. Off-white paper, a hairline grid, a strip of small photography, ----------
+   generous whitespace, teal only on the primary action. Quiet on purpose. */
+.login[data-design="c"]{background:#EDE6D8;color:#1B1A17}
+.login[data-design="c"] .login-side-scrim,.login[data-design="c"] .login-bg-photo{display:none}
+.login[data-design="c"] .login-shell{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr)}
+.login[data-design="c"] .login-side{padding:64px 48px;border-inline-end:1px solid #E7E1D6;background:#FBF9F5}
+.login[data-design="c"] .login-side-inner{gap:20px;max-width:440px}
+.login[data-design="c"] .login-logo{content:url("assets/rocket.png");width:42px;height:42px;padding:9px;margin-bottom:24px;background:#F1EDE5;border:1px solid #E7E1D6;border-radius:12px;filter:none}
+.login[data-design="c"] .login-pill{background:#fff;border-color:#E4DED2;color:#4B463E}
+.login[data-design="c"] .login-pill:hover{background:#F6F2EA;border-color:#D8D1C4;color:#171614}
+.login[data-design="c"] .login-tagline{color:#7A7266;font-size:13px}
+.login[data-design="c"] .login-dash{background:#D8D1C4}
+.login[data-design="c"] .login-feats{gap:12px}
+.login[data-design="c"] .login-feats li{font-size:13.5px;color:#4B463E}
+.login[data-design="c"] .login-feat-ico{background:#fff;border:1px solid #E7E1D6;color:#0E6B57;width:30px;height:30px;border-radius:9px}
+.login[data-design="c"] .login-main{background:#fff;padding:56px 48px}
+.login[data-design="c"] .login-main{padding:44px 40px;background:transparent}
+.login[data-design="c"] .login-side{background:transparent}
+.login[data-design="c"] .login-input{background:#FBF8F2;border-color:#E4DBC9;height:46px;border-radius:11px}
+.login[data-design="c"] .login-input:focus-within{background:#fff;border-color:#0E6B57;box-shadow:0 0 0 3px rgba(14,107,87,.1)}
+.login[data-design="c"] .login-photo-strip{display:flex;gap:3px;width:auto;margin:-20px -26px 18px}
+.login[data-design="c"] .login-photo-strip::before,.login[data-design="c"] .login-photo-strip::after{content:"";flex:1;height:72px;background:#F2EEE6 center/cover no-repeat;filter:saturate(.92)}
+.login[data-design="c"] .login-photo-strip::before{background-image:url(assets/photos/hw/drill.webp)}
+.login[data-design="c"] .login-photo-strip::after{background-image:url(assets/photos/hw/screwdrivers.webp)}
+.login[data-design="c"] .login-card{width:min(460px,100%);background:#fff;border:1px solid #DCD2BC;border-radius:20px;padding:20px 26px 18px;box-shadow:0 32px 64px -30px rgba(31,26,18,.4),0 2px 6px rgba(31,26,18,.06),0 1px 0 #fff inset;overflow:hidden}
+.login[data-design="c"] .login-card-head{align-items:flex-start;text-align:start;margin-bottom:14px}
+.login[data-design="c"] .login-card-mark{background:#F1EDE5;color:#0E6B57;border-radius:10px;width:36px;height:36px}
+.login[data-design="c"] .login-kicker{color:#8B8377;font-size:11px;letter-spacing:1.1px}
+.login[data-design="c"] .login-title{font-size:26px;letter-spacing:-.5px;color:#171614}
+.login[data-design="c"] .login-sub{font-size:13px;color:#8B8377}
+.login[data-design="c"] .login-fld>span{color:#6E675C;font-size:12px}
+.login[data-design="c"] .login-input{background:#fff;border-color:#E4DED2;border-radius:10px;height:48px}
+.login[data-design="c"] .login-remember{color:#6E675C;font-size:12.5px}
+.login[data-design="c"] #loginBtn{background:#0E6B57;color:#fff;border-radius:10px;height:48px;font-size:15px}
+.login[data-design="c"] .site-footer{padding:0 48px 14px}
+.login[data-design="c"] .site-footer .sf-inner{background:#fff;border-color:#E7E1D6;border-radius:12px;color:#6E675C}
+.login[data-design="c"] .sf-brand{color:#171614}
+.login[data-design="c"] .sf-link{color:#6E675C}
+.login[data-design="c"] .sf-credit{color:#0E6B57}
+.login[data-design="c"] .sf-copy{color:#8B8377}
+
+/* ---------- A2: the four changes, as a direction of its own ----------
+   One headline line with room around it; the three features as a compact icon row under the card;
+   gold for the brand only and teal for the primary action only; the workshop photo pushed back behind
+   a scrim, with a marked slot where his own shop photos go. */
+.login-photo-slot{display:none}
+.login[data-design="a2"] .login-side-scrim{background:linear-gradient(180deg,rgba(10,9,8,.72),rgba(10,9,8,.58) 45%,rgba(10,9,8,.78))}
+.login[data-design="a2"] .login-side{justify-content:center;padding-block:44px}
+.login[data-design="a2"] .login-side-inner{gap:16px;max-width:540px;justify-content:center;align-items:flex-start}
+.login[data-design="a2"] .login-logo{order:1;width:48px;height:48px;margin-bottom:6px}
+.login[data-design="a2"] .login-display{order:2;display:block;font-size:clamp(24px,2.3vw,34px);line-height:1.2;font-weight:800;letter-spacing:-.8px;color:#FBF5EC;margin:0;max-width:14em}
+.login[data-design="a2"] .login-tagline{order:3;font-size:13px;color:#CFC3B4;margin-top:2px}
+.login[data-design="a2"] .login-dash{background:rgba(214,176,110,.45)}
+.login[data-design="a2"] .login-side .login-feats{display:none}
+.login[data-design="a2"] .login-side-facts{
+  order:4;display:flex;flex-direction:column;gap:11px;list-style:none;
+  width:min(330px,100%);margin:10px 0 0;padding:15px 17px;
+  border-radius:15px;border:1px solid rgba(214,176,110,.2);
+  background:linear-gradient(158deg,rgba(26,22,18,.66),rgba(26,22,18,.44));
+  backdrop-filter:blur(8px);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 20px 44px -26px rgba(0,0,0,.9);
+}
+.login[data-design="a2"] .login-side-facts li{display:flex;align-items:center;gap:10px;font-size:12.5px;line-height:1.45;color:#D3C7B8}
+.login[data-design="a2"] .login-side-facts svg{width:16px;height:16px;flex:none;color:#D6B06E}
+.login[data-design="a2"] .login-main .login-feats{
+  display:flex;flex-direction:row;justify-content:center;gap:10px;margin-top:2px;
+  list-style:none;padding:0;
+}
+.login[data-design="a2"] .login-main .login-feats li{
+  display:flex;align-items:center;gap:7px;font-size:12px;color:#E7DED1;
+  padding:7px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);
+}
+.login[data-design="a2"] .login-main .login-feat-ico{width:16px;height:16px;background:transparent;border:0;color:#D6B06E}
+.login[data-design="a2"] .login-main .login-feat-ico svg{width:15px;height:15px}
+.login[data-design="a2"] .login-card{border-radius:22px;box-shadow:0 24px 64px -30px rgba(0,0,0,.6),0 1px 0 rgba(255,255,255,.6) inset}
+.login[data-design="a2"] .login-title{font-size:24px}
+.login[data-design="a2"] #loginBtn{background:#0E6B57;border-color:#0E6B57}
+.login[data-design="a2"] .login-pill{background:rgba(255,255,255,.06)}
+.login[data-design="a2"] .login-side-actions{margin-top:auto}
