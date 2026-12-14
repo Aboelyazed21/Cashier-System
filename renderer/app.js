@@ -47,7 +47,7 @@
     return img;
   };
   const PLACEHOLDER = '<svg viewBox="0 0 24 24" fill="none"><path d="M12 3.2 20.4 7.6v8.8L12 20.8 3.6 16.4V7.6L12 3.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M3.6 7.6 12 12l8.4-4.4M12 12v8.8" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" opacity=".6"/></svg>';
-  const LEVEL_LABEL = { retail: 'قطاعي', half: 'نصف جملة (قديم)', whole: 'جملة (قديم)' }; // old invoices only
+  const LEVEL_LABEL = { retail: 'قطاعي', half: 'قطاعي', whole: 'قطاعي' }; // retail only
   const ACTION_LABEL = { 'invoice.create':'فاتورة بيع', 'invoice.cancel':'إلغاء فاتورة', 'product.create':'إضافة منتج', 'product.update':'تعديل منتج', 'product.deactivate':'تعطيل منتج', 'product.activate':'تفعيل منتج', 'discount.override':'موافقة خصم', 'credit.override':'موافقة تجاوز حد ائتماني', 'settings.update':'تعديل إعدادات', 'category.create':'إضافة تصنيف', 'category.update':'تعديل تصنيف', 'category.delete':'حذف تصنيف', 'stock.adjust':'تسوية مخزون', 'customer.create':'إضافة عميل', 'customer.update':'تعديل عميل' };
   const METHOD_LABEL = { cash: 'كاش', card: 'كارت', credit: 'آجل', mixed: 'مختلط' };
   const ROLE_LABEL = { admin: 'مدير المحل', cashier: 'كاشير' };
