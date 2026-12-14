@@ -155,9 +155,9 @@ h1,h2,h3,p{margin:0}
 .tb-clock span{font-size:11.5px;color:var(--muted)}
 
 /* ===== views ===== */
-.views{flex:1;min-height:0;position:relative}
+.views{flex:1;min-height:0;position:relative;overflow:hidden}
 .view{display:none;height:100%}
-.view.is-active{display:flex;flex-direction:column;min-height:0}
+.view.is-active{display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .view-pad{padding:22px;overflow-y:scroll;overflow-x:hidden;display:flex;flex-direction:column;gap:16px;flex:1;min-height:0;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-gutter:stable}
 
 /* ===== categories ===== */
@@ -1035,7 +1035,7 @@ select.input{appearance:none;background-image:linear-gradient(45deg,transparent 
 .toast{position:fixed;bottom:22px;inset-inline-start:50%;transform:translateX(50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:10px;font-size:12.5px;z-index:90;box-shadow:0 12px 30px rgba(0,0,0,.25)}
 .toast.is-bad{background:#8E2F26}
 .toast[hidden]{display:none}
-@media print{.rail,.topbar,.ticket,.rc-tools{display:none!important}.receipt-paper{box-shadow:none;border:0;width:80mm}}
+
 
 .pos-row{display:flex;flex:1;min-height:0;gap:0}
 .pos-row .view{flex:1;min-width:0}
@@ -1097,7 +1097,7 @@ input[inputmode="decimal"],input[inputmode="numeric"],input[type="number"]{direc
 .receipt-lite{background:var(--surface);border:1px dashed var(--line);border-radius:var(--r-md);padding:14px 16px;font-size:13px;line-height:1.8}
 .mhead{margin-bottom:12px}
 .mhead-acts{flex-wrap:wrap;align-items:center}
-@media print{.install-bar,.backup-banner{display:none!important}}
+
 .rl-row{display:flex;justify-content:space-between;gap:12px;padding:3px 0;border-bottom:1px dotted var(--line-2)}
 .rl-row:last-child{border-bottom:0}
 #colBtn{white-space:nowrap}
@@ -1109,20 +1109,31 @@ input[inputmode="decimal"],input[inputmode="numeric"],input[type="number"]{direc
 .ex-add{display:grid;grid-template-columns:1fr 100px auto;gap:8px}
 .ex-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
 
-/* ===== 80 mm thermal receipt ===== */
+/* ===== print ===== */
 @media print{
-  html,body{height:auto!important;overflow:visible!important;background:#fff!important}
-  .app{display:block!important;height:auto!important;overflow:visible!important}
-  .main,.views,.views .view.is-active{display:block!important;overflow:visible!important;height:auto!important;position:static!important}
-  .rail,.topbar,.ticket,.rc-tools,.toast-layer,#modalLayer{display:none!important}
-  .receipt-paper{width:72mm!important;max-width:72mm;margin:0 auto!important;padding:3mm 2mm 6mm!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:#fff!important;color:#000!important;font-size:10.5pt;line-height:1.35}
-  .receipt-paper *{color:#000!important}
-  .receipt-paper .rc-shop h4{font-size:13pt}
-  .receipt-paper .rc-shop p{font-size:9pt}
-  .receipt-paper .rc-item-sub{font-size:9pt}
-  .receipt-paper .rc-grand b{font-size:14pt}
-  .receipt-pad,.view.is-active .receipt-pad{padding:0!important;display:block!important}
-  .install-bar,.backup-banner,.toast{display:none!important}
+  @page{ margin: 6mm; }
+  html,body{height:auto!important;overflow:visible!important;background:#fff!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .app{display:block!important;height:auto!important;overflow:visible!important;background:#fff!important}
+  .rail,.topbar,.ticket,.rc-tools,.toast-layer,#modalLayer,.modal-layer,.install-bar,.backup-banner,.toast,.logout-btn{display:none!important}
+  .main,.views{display:block!important;height:auto!important;overflow:visible!important}
+  .views .view{display:none!important}
+  .views .view.is-active{display:block!important;height:auto!important;overflow:visible!important;position:static!important}
+  .view-pad{padding:0!important;overflow:visible!important;height:auto!important;min-height:0!important}
+  .panel{box-shadow:none!important}
+  /* receipt thermal */
+  #view-receipt.is-active .receipt-pad{padding:0!important;display:block!important}
+  #view-receipt.is-active .receipt-paper{width:72mm!important;max-width:72mm!important;margin:0 auto!important;padding:2mm 1.5mm 4mm!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:#fff!important;color:#000!important;font-size:10.5pt;line-height:1.35}
+  #view-receipt.is-active .receipt-paper *{color:#000!important;box-shadow:none!important}
+  #view-receipt.is-active .receipt-paper .rc-shop h4{font-size:13pt}
+  #view-receipt.is-active .receipt-paper .rc-shop p{font-size:9pt}
+  #view-receipt.is-active .receipt-paper .rc-item-sub{font-size:9pt}
+  #view-receipt.is-active .receipt-paper .rc-grand b{font-size:14pt}
+
+  /* print modal (shift report / return receipt) */
+  body.print-modal .views .view.is-active{display:none!important}
+  body.print-modal .modal-layer{display:block!important;position:static!important;inset:auto!important;background:#fff!important;padding:0!important;overflow:visible!important}
+  body.print-modal .modal{max-height:none!important;overflow:visible!important;box-shadow:none!important;border:0!important;width:100%!important;max-width:100%!important;padding:0!important;margin:0!important}
+  body.print-modal .modal-actions, body.print-modal .icon-btn[data-close]{display:none!important}
 }
 
 /* ================= responsive: phone to wide desktop ================= */
