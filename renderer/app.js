@@ -73,6 +73,13 @@
     setTimeout(() => (em && em.value ? $('#loginPass') : em).focus(), 30);
   };
 
+  const startAuthed = async () => {
+    $('#ticketCashier').textContent = state.user.name;
+    $('#railUser').textContent = (state.user.name || '').split(' ')[0];
+    $('#railUser').title = state.user.name + ' — ' + (ROLE_LABEL[state.user.role] || state.user.role);
+    await boot();
+  };
+
   const doLogin = async (email, password) => {
     const btn = $('#loginBtn'); const err = $('#loginErr');
     if (!email || !password) { err.textContent = 'اكتب الإيميل وكلمة السر'; return; }
