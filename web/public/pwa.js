@@ -4,6 +4,8 @@
   const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   let deferred = null; let bar = null;
   const hide = () => { if (bar) { bar.remove(); bar = null; } };
+  /* the login screen shows its own تثبيت pill only when a real install prompt is available */
+  window.ibInstall = { canInstall: () => !!deferred, prompt: async () => { if (!deferred) return false; deferred.prompt(); await deferred.userChoice; deferred = null; hide(); return true; } };
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault(); deferred = e;
     if (standalone() || sessionStorage.getItem('ib_dismissed')) return;

@@ -1291,7 +1291,7 @@ body:has(.modal-layer:not([hidden])) .view-pad{overflow:hidden}
   radial-gradient(1100px 600px at 78% 12%,#243040 0%,rgba(36,48,64,0) 60%),
   linear-gradient(150deg,#0B0E12 0%,#141A21 55%,#0A2A24 100%);display:block;overflow:auto}
 .login[hidden]{display:none}
-.login-shell{min-height:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;direction:ltr}
+.login-shell{min-height:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch;direction:ltr}
 .login-side,.login-main{direction:rtl}
 .login-side{padding:56px 56px 56px 48px;display:flex;flex-direction:column;gap:34px;justify-content:center;color:#EAF4F0}
 .login-side-brand{display:flex;align-items:center;gap:14px}
@@ -1302,7 +1302,7 @@ body:has(.modal-layer:not([hidden])) .view-pad{overflow:hidden}
 .login-feats li{display:flex;align-items:center;gap:12px;font-size:14.5px;color:#D5E2DE}
 .login-feat-ico{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.09);color:#8FE3C9}
 .login-feat-ico svg{width:18px;height:18px}
-.login-main{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:40px 32px}
+.login-main{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:40px 32px}
 .login-card{width:min(420px,100%);background:var(--paper);border-radius:22px;padding:28px 26px 22px;box-shadow:0 34px 80px -30px rgba(0,0,0,.6),0 2px 0 rgba(255,255,255,.5) inset;border:1px solid rgba(255,255,255,.5)}
 .login-card-head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;margin-bottom:18px}
 .login-card-mark{width:40px;height:40px;padding:9px;border-radius:12px;color:#0E6B57;background:var(--accent-soft);margin-bottom:6px}
@@ -1322,7 +1322,7 @@ body:has(.modal-layer:not([hidden])) .view-pad{overflow:hidden}
 .login-remember{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin:2px 2px 6px;cursor:pointer}
 .login-remember input{width:16px;height:16px;accent-color:var(--accent)}
 .login-err{color:var(--danger);font-size:12px;min-height:16px;text-align:center;margin-top:8px}
-.login-foot{font-size:11.5px;color:#7E8C88;text-align:center}
+.login-foot{position:absolute;bottom:16px;inset-inline-end:24px;font-size:11.5px;color:#7E8C88;text-align:end}
 .login-card .login-err.is-info{color:var(--amber)}
 @media (max-width:900px){
   .login-shell{grid-template-columns:minmax(0,1fr)}
@@ -1360,3 +1360,57 @@ body:has(.modal-layer:not([hidden])) .view-pad{overflow:hidden}
   .receipt-lite.print-doc .rl-row{font-size:10pt;border-bottom:1px dotted #ddd}
   .receipt-lite.print-doc .rc-brand{margin-top:12px}
 }
+
+/* ================= batch 5: the login screen built from the mockup's own assets ================= */
+/* The brand side is the workshop photograph with a dark scrim over it, the logo image, the tagline
+   between two dashes, the three feature rows with orange icons, and the two pill controls at the
+   bottom. Everything is local: the photo and the logo live in renderer/assets. */
+.login-side{position:relative;overflow:hidden;padding:0;display:flex;flex-direction:column;justify-content:space-between;
+  background:#0A0C0F url("assets/workshop.jpg") center/cover no-repeat}
+.login-side-scrim{position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(95deg,rgba(5,7,10,.93) 0%,rgba(6,9,12,.80) 38%,rgba(7,10,13,.46) 72%,rgba(8,11,14,.30) 100%)}
+.login-side-inner{position:relative;z-index:1;display:flex;flex-direction:column;align-items:flex-end;gap:22px;padding:52px 52px 0 48px;min-height:0;text-align:start}
+.login-logo{width:clamp(200px,20vw,268px);height:auto;display:block;filter:drop-shadow(0 10px 26px rgba(0,0,0,.55))}
+.login-tagline{display:flex;align-items:center;gap:10px;font-size:13.5px;color:#DCE6E2;letter-spacing:.2px}
+.login-dash{display:block;width:34px;height:1px;background:rgba(220,230,226,.55)}
+.login-feats{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:16px}
+.login-feats li{display:flex;flex-direction:row-reverse;align-items:center;gap:13px;font-size:14.5px;color:#E4EDEA}
+.login-feat-ico{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;flex:none;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#F5A623}
+.login-feat-ico svg{width:19px;height:19px}
+.login-side-actions{position:relative;z-index:1;display:flex;justify-content:flex-end;gap:10px;padding:0 52px 26px 48px}
+.login-pill{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:999px;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:#E7EDEA;font:inherit;font-size:12px;cursor:pointer;
+  transition:background .15s,border-color .15s,color .15s}
+.login-pill svg{width:15px;height:15px}
+.login-pill:hover{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.26)}
+.login-pill[aria-pressed="true"]{background:rgba(245,166,35,.18);border-color:rgba(245,166,35,.55);color:#F7C27A}
+
+/* the dark theme of the login screen: remembered on the device */
+.login.is-dark .login-side-scrim{background:linear-gradient(100deg,rgba(0,0,0,.97) 0%,rgba(1,3,5,.9) 45%,rgba(1,3,5,.62) 100%)}
+.login.is-dark .login-card{background:#141A20;border-color:rgba(255,255,255,.08);box-shadow:0 34px 80px -30px rgba(0,0,0,.85)}
+.login.is-dark .login-title{color:#F1F5F4}
+.login.is-dark .login-kicker,.login.is-dark .login-sub,.login.is-dark .login-fld>span,.login.is-dark .login-remember{color:#96A29E}
+.login.is-dark .login-input{background:#0C1014;border-color:#242D35}
+.login.is-dark .login-input input{color:#EAF0EE}
+.login.is-dark .login-input svg{color:#6C7A76}
+.login.is-dark .login-card-mark{background:#12332C;color:#8FE3C9}
+.login.is-dark .login-foot{color:#67736F}
+@media (max-width:900px){
+  .login-side{display:none}
+  .login-main{padding:24px 16px}
+}
+/* the original .login rule centered its single child with place-items; the two-panel shell has to
+   fill the window instead, so reset the alignment it inherited from that rule */
+.login{place-items:stretch;align-items:stretch;justify-items:stretch}
+.login-shell{width:100%;min-height:100vh;min-height:100dvh}
+
+/* The password field keeps the show/hide control the login screen had before the mockup restyle:
+   the mockup's input wrapper is the positioning context, so the eye sits inside it. */
+.login-input{position:relative}
+.login-input #loginPass{padding-left:44px}
+.login-input .login-pass-toggle{left:6px}
+
+/* The login page keeps the CORTX credit line under the panel, so the shell leaves room for it
+   instead of filling the whole viewport. */
+.login-shell{min-height:calc(100vh - 40px);min-height:calc(100dvh - 40px)}
