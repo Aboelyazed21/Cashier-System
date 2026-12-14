@@ -91,83 +91,6 @@
     await startAuthed();
   };
 
-  /* ---------- helpers ---------- */
-  const $ = (s, r = document) => r.querySelector(s);
-  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
-  const money = (cents) => (Math.round(cents || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const qty = (milli) => {
-    const v = (milli || 0) / 1000;
-    return Number.isInteger(v) ? String(v) : String(Math.round(v * 1000) / 1000);
-  };
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const dtime = (iso) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-  const ddate = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
-  const toast = (msg, bad) => {
-    const t = $('#toast');
-    t.textContent = msg;
-    t.className = 'toast' + (bad ? ' is-bad' : '');
-    t.hidden = false;
-    clearTimeout(toast._t);
-    toast._t = setTimeout(() => (t.hidden = true), 2600);
-  };
-
-  const state = {
-    user: null, view: 'cashier', products: [], cats: [], units: [], customers: [],
-    cart: [], priceLevel: 'retail', discount: 0, query: '', cat: 'all',
-    settings: {}, held: [], clientToken: null, pay: { method: 'cash', cash: '', card: '', customer_id: null, pass: '' },
-  };
-
-  let IMAGE_BASE = '';
-  const imgUrl = (img) => {
-    if (!img) return '';
-    if (String(img).startsWith('data:')) return img;
-    if (String(img).startsWith('images/')) return IMAGE_BASE + '/' + String(img).slice(7);
-    return img;
-  };
-  const PLACEHOLDER = '<svg viewBox="0 0 24 24" fill="none"><path d="M12 3.2 20.4 7.6v8.8L12 20.8 3.6 16.4V7.6L12 3.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M3.6 7.6 12 12l8.4-4.4M12 12v8.8" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" opacity=".6"/></svg>';
-  const LEVEL_LABEL = { retail: 'قطاعي', half: 'نصف جملة (قديم)', whole: 'جملة (قديم)' }; // old invoices only
-  const ACTION_LABEL = { 'invoice.create':'فاتورة بيع', 'invoice.cancel':'إلغاء فاتورة', 'product.create':'إضافة منتج', 'product.update':'تعديل منتج', 'product.deactivate':'تعطيل منتج', 'product.activate':'تفعيل منتج', 'discount.override':'موافقة خصم', 'credit.override':'موافقة تجاوز حد ائتماني', 'settings.update':'تعديل إعدادات', 'category.create':'إضافة تصنيف', 'category.update':'تعديل تصنيف', 'category.delete':'حذف تصنيف', 'stock.adjust':'تسوية مخزون', 'customer.create':'إضافة عميل', 'customer.update':'تعديل عميل' };
-  const METHOD_LABEL = { cash: 'كاش', card: 'كارت', credit: 'آجل', mixed: 'مختلط' };
-  const ROLE_LABEL = { admin: 'مدير المحل', cashier: 'كاشير' };
-  const NAV_ROLES = { dashboard: ['admin'], purchases: ['admin'], suppliers: ['admin'], returns: ['admin'],
-    stocktaking: ['admin'], customers: ['admin'], settings: ['admin'], categories: ['admin'],
-    cashier: ['admin', 'cashier'], invoices: ['admin', 'cashier'], products: ['admin', 'cashier'],
-    shifts: ['admin', 'cashier'], cashbox: ['admin'], expenses: ['admin'], reports: ['admin'], audit: ['admin'] };
-  const canSee = (view) => (NAV_ROLES[view] || ['admin']).includes(state.user && state.user.role);
-  const priceOf = (p) => p.retail_price_cents;
-
-  /* ---------- login ---------- */
-  const TOKEN_KEY = 'minibra.session';
-  const LAST_EMAIL_KEY = 'minibra.lastEmail';
-  const storedToken = () => { try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; } };
-  const storedEmail = () => { try { return localStorage.getItem(LAST_EMAIL_KEY) || ''; } catch (e) { return ''; } };
-
-  const showLogin = async () => {
-    $('#loginScreen').hidden = false;
-    $('#loginErr').textContent = '';
-    $('#loginPass').value = '';
-    const em = $('#loginEmail');
-    setTimeout(() => (em.value ? $('#loginPass') : em).focus(), 30);
-  };
-
-  const doLogin = async (email, password) => {
-    const btn = $('#loginBtn');
-    if (btn) { btn.disabled = true; btn.textContent = 'جاري الدخول…'; }
-    const remember = $('#loginRemember') ? $('#loginRemember').checked : true;
-    const r = await api('auth.login', { email, password, remember });
-    if (btn) { btn.disabled = false; btn.textContent = 'دخول'; }
-    if (!r.ok) { $('#loginErr').textContent = r.error || 'الإيميل أو كلمة السر غلط'; $('#loginPass').value = ''; return; }
-    /* the device keeps a random token, never the password */
-    try { if (r.token) localStorage.setItem(TOKEN_KEY, r.token); else localStorage.removeItem(TOKEN_KEY); } catch (e) {}
-    state.user = r.user;
-    $('#loginScreen').hidden = true;
-    applyRole();
-    $('#railUser').textContent = (r.user.name || '').split(' ')[0];
-    $('#railUser').title = r.user.name + ' — ' + (ROLE_LABEL[r.user.role] || r.user.role);
-    $('#ticketCashier').textContent = r.user.name;
-    await boot();
-  };
-
   const applyRole = () => {
     $$('.rail-btn').forEach((b) => { b.hidden = !canSee(b.dataset.view); });
   };
@@ -978,6 +901,113 @@
       </div>`;
   };
 
+  const openSaleReturnModal = async (prefillNumber) => {
+    openModal(`<div class="modal-head"><div><h3>مرتجع مبيعات</h3><p>ابحث برقم الفاتورة الأصلية ونفّذ المرتجع من شاشة الكاشير</p></div><button class="icon-btn" data-close>×</button></div>
+      <div class="fgrid" style="align-items:end">
+        <label class="fld" style="grid-column:1/-1"><span>رقم الفاتورة / الباركود</span><input class="input" id="retInvNo" placeholder="مثال: INV-00001" value="${esc(prefillNumber||'')}"></label>
+        <div class="fld" style="grid-column:1/-1"><button class="ghost-btn" id="retFind">بحث عن الفاتورة</button></div>
+      </div>
+      <div id="retInvMeta" class="pane-hint" style="margin:6px 0 8px"></div>
+      <div id="retLines" class="stk-list"></div>
+      <div class="fgrid" style="margin-top:10px">
+        <label class="fld"><span>سبب المرتجع *</span>
+          <select class="input" id="retReasonSel">
+            <option value="">اختر السبب</option>
+            <option value="المنتج غير مناسب">المنتج غير مناسب</option>
+            <option value="المنتج به عيب">المنتج به عيب</option>
+            <option value="تم شراء منتج بالخطأ">تم شراء منتج بالخطأ</option>
+            <option value="المنتج غير مطابق للمواصفات">المنتج غير مطابق للمواصفات</option>
+            <option value="أسباب أخرى">أسباب أخرى</option>
+          </select></label>
+        <label class="fld"><span>طريقة الاسترداد</span>
+          <select class="input" id="retMethod">
+            <option value="cash">نقدًا</option>
+            <option value="credit">رصيد عميل</option>
+            <option value="apply_new">تطبيق على فاتورة بيع جديدة</option>
+            <option value="pending">تسوية معلقة</option>
+          </select></label>
+        <label class="fld" style="grid-column:1/-1"><span>تفاصيل إضافية (اختياري)</span><input class="input" id="retNote" placeholder="ملاحظة"></label>
+      </div>
+      <div class="sum-row" style="margin-top:8px"><span>إجمالي المرتجع</span><b id="retTotal">0.00 ج.م</b></div>
+      <div class="pay-err" id="retErr"></div>
+      <div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="saveSaleReturnPos">حفظ المرتجع</button></div>`, 'modal-wide');
+
+    let currentInv = null;
+    const calc = () => {
+      let total = 0;
+      $('#modalLayer [data-retline]').forEach((el) => {
+        const q = Math.round(Number(el.value || 0) * 1000);
+        const price = Number(el.dataset.price || 0);
+        total += Math.round(price * q / 1000);
+      });
+      const t = $('#retTotal'); if (t) t.textContent = money(total) + ' ج.م';
+      return total;
+    };
+    const renderLines = (inv) => {
+      currentInv = inv;
+      $('#retInvMeta').innerHTML = inv ? `فاتورة <b>${esc(inv.number)}</b> — ${dtime(inv.created_at)} — العميل: <b>${esc(inv.customer_name || 'نقدي')}</b> — إجمالي ${money(inv.total_cents)} ج.م` : '';
+      $('#retLines').innerHTML = (inv?.lines || []).map((l) => `
+        <div class="stk-row" style="grid-template-columns:1.6fr .7fr .7fr .9fr 1fr;gap:8px;align-items:center">
+          <span>${esc(l.name)}<div class="pane-hint" style="margin-top:2px">سعر الفاتورة: ${money(l.unit_price_cents)}</div></span>
+          <b title="الكمية الأصلية">${qty(l.qty_milli)}</b>
+          <b title="المرتجع سابقًا" style="color:var(--muted)">${qty(l.returned_milli||0)}</b>
+          <input class="input" data-retline="${l.id}" data-price="${l.unit_price_cents}" data-remain="${l.remaining_milli||0}" inputmode="decimal" placeholder="0 / ${qty(l.remaining_milli||0)}">
+          <select class="input" data-retcond="${l.id}">
+            <option value="sellable">صالح لإعادة البيع</option>
+            <option value="damaged">تالف</option>
+            <option value="inspection">يحتاج إلى فحص</option>
+          </select>
+        </div>`).join('') || '<div class="empty-note">لا توجد أصناف قابلة للإرجاع</div>';
+      $('#modalLayer [data-retline]').forEach((el) => el.addEventListener('input', calc));
+      calc();
+    };
+
+    const load = async () => {
+      const no = ($('#retInvNo').value || '').trim();
+      if (!no) { $('#retErr').textContent = 'اكتب رقم الفاتورة'; return; }
+      $('#retErr').textContent = '...';
+      // try by number
+      const byNum = await api('invoices.list', { q: no });
+      const match = (byNum || []).find((x) => String(x.number).toLowerCase() === no.toLowerCase()) || (byNum && byNum.length === 1 ? byNum[0] : null);
+      if (!match) { $('#retErr').textContent = 'لم يتم العثور على فاتورة بهذا الرقم'; renderLines(null); return; }
+      const ctx = await api('returns.sale.context', { invoice_id: match.id });
+      if (!ctx.ok) { $('#retErr').textContent = ctx.error; renderLines(null); return; }
+      $('#retErr').textContent = '';
+      renderLines(ctx.invoice);
+    };
+
+    $('#retFind').onclick = load;
+    $('#retInvNo').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); load(); } });
+    if (prefillNumber) await load();
+
+    $('#saveSaleReturnPos').onclick = async () => {
+      const btn = $('#saveSaleReturnPos'); if (btn.dataset.busy) return;
+      if (!currentInv) { $('#retErr').textContent = 'ابحث عن الفاتورة الأصلية أولاً'; return; }
+      const reasonSel = $('#retReasonSel').value;
+      const note = ($('#retNote').value || '').trim();
+      const reason = reasonSel === 'أسباب أخرى' ? (note || 'أسباب أخرى') : (reasonSel + (note ? (' - ' + note) : ''));
+      if (!reasonSel) { $('#retErr').textContent = 'سبب المرتجع مطلوب'; return; }
+      const lines = $('#modalLayer [data-retline]').map((el) => {
+        const id = Number(el.dataset.retline);
+        const cond = ($('#modalLayer [data-retcond="' + id + '"]') || {}).value || 'sellable';
+        return { invoice_line_id: id, qty_milli: Math.round(Number(el.value || 0) * 1000), condition: cond, restock: cond === 'sellable' };
+      }).filter((l) => l.qty_milli > 0);
+      if (!lines.length) { $('#retErr').textContent = 'أدخل كمية مرتجع لصنف واحد على الأقل'; return; }
+      // client-side remaining check
+      for (const el of $('#modalLayer [data-retline]')) {
+        const q = Math.round(Number(el.value || 0) * 1000);
+        const rem = Number(el.dataset.remain || 0);
+        if (q > rem) { $('#retErr').textContent = 'كمية المرتجع أكبر من الكمية المتاحة للإرجاع'; return; }
+      }
+      const method = $('#retMethod').value;
+      if ((method === 'credit' || method === 'apply_new') && !currentInv.customer_id) { $('#retErr').textContent = 'هذا النوع من الاسترداد يحتاج عميل مرتبط بالفاتورة'; return; }
+      btn.dataset.busy = '1'; btn.disabled = true;
+      const r = await api('returns.sale.create', { invoice_id: currentInv.id, lines, refund_method: method, reason });
+      if (!r.ok) { delete btn.dataset.busy; btn.disabled = false; $('#retErr').textContent = r.error; return; }
+      closeModal(); await reloadData(); if (state.view === 'returns') renderReturns(); toast('تم تسجيل مرتجع المبيعات ' + (r.number || ''));
+    };
+  };
+
   const renderReturns = async () => {
     const [sales, purchases] = await Promise.all([api('returns.sale.list'), api('purchases.returns')]);
     $('#retPad').innerHTML = `
@@ -1622,6 +1652,7 @@
         };
         return;
       }
+      if (t.id === 'saleReturnBtn') { openSaleReturnModal(); return; }
       if (t.id === 'newSaleReturn') {
         const invs = await api('invoices.list', {});
         openModal(`<div class="modal-head"><div><h3>مرتجع بيع</h3><p>مرتبط بالفاتورة الأصلية</p></div><button class="icon-btn" data-close>×</button></div>

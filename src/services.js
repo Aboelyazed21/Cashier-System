@@ -641,50 +641,103 @@ function commitPurchaseReturn(db, { purchase_id, product_id, qty_milli, note }, 
   return { ok: true };
 }
 
-function commitSaleReturn(db, { invoice_id, lines, refund_method, reason }, user) {
+function commitSaleReturn(db, payload, user) {
+  const { invoice_id, lines, refund_method, reason, manager_password, force_without_invoice, override_refund_cents } = payload || {};
   const inv = getInvoice(db, invoice_id);
   if (!inv) return { ok: false, error: 'الفاتورة غير موجودة' };
   if (inv.status === 'cancelled') return { ok: false, error: 'الفاتورة ملغية' };
   if (!reason || !String(reason).trim()) return { ok: false, error: 'سبب المرتجع مطلوب' };
-  const picked = (lines || []).filter((l) => l.qty_milli > 0);
+  const picked = (lines || []).filter((l) => Number(l.qty_milli) > 0);
   if (!picked.length) return { ok: false, error: 'اختار صنف وكمية' };
-  const already = db.prepare(`SELECT COALESCE(SUM(l.qty_milli),0) q FROM sale_return_lines l JOIN sale_returns r ON r.id=l.return_id WHERE l.invoice_line_id=?`).get.bind(null);
+
+  const method = ['cash', 'card', 'credit', 'apply_new', 'pending'].includes(refund_method) ? refund_method : 'cash';
+  const ts = now();
   let total = 0;
+  const prepared = [];
   for (const p of picked) {
     const line = inv.lines.find((l) => l.id === Number(p.invoice_line_id));
     if (!line) return { ok: false, error: 'بند مش موجود في الفاتورة' };
     const prev = db.prepare(`SELECT COALESCE(SUM(l.qty_milli),0) q FROM sale_return_lines l JOIN sale_returns r ON r.id=l.return_id WHERE l.invoice_line_id=?`).get(line.id).q;
-    if (p.qty_milli > line.qty_milli - prev) return { ok: false, error: `الكمية أكبر من المتاح في البند: ${line.name}` };
-    total += Math.round(line.unit_price_cents * p.qty_milli / 1000);
+    const remaining = line.qty_milli - prev;
+    if (Number(p.qty_milli) > remaining) return { ok: false, error: `الكمية أكبر من المتاح في البند: ${line.name}` };
+    const lineTotal = Math.round(line.unit_price_cents * Number(p.qty_milli) / 1000);
+    total += lineTotal;
+    const condition = ['sellable', 'damaged', 'inspection'].includes(p.condition) ? p.condition : (p.restock === false ? 'damaged' : 'sellable');
+    prepared.push({ line, qty_milli: Math.round(Number(p.qty_milli)), lineTotal, condition, restock: condition === 'sellable' ? 1 : 0 });
   }
-  const method = ['cash', 'card', 'credit'].includes(refund_method) ? refund_method : 'cash';
-  const ts = now();
+
+  // refund safety: do not refund more than amount actually paid by the customer
+  const paidTotal = Number(inv.paid_cash_cents || 0) + Number(inv.paid_card_cents || 0);
+  if ((method === 'cash' || method === 'card') && total > paidTotal) {
+    return { ok: false, error: 'لا يمكن رد مبلغ نقدي أكبر من المبلغ المدفوع فعليًا في الفاتورة. استخدم رصيد عميل أو تسوية معلقة.' };
+  }
+  // for credit invoices / credit refund: cap by outstanding liability
+  if (method === 'credit' && inv.customer_id) {
+    const cust = db.prepare('SELECT balance_cents FROM customers WHERE id=?').get(inv.customer_id);
+    const outstanding = Math.max(0, Number(cust?.balance_cents || 0));
+    // allow credit refund up to total, but not more than outstanding? better cap to outstanding to avoid negative debt
+    if (total > outstanding) {
+      return { ok: false, error: 'قيمة المرتجع أكبر من مديونية العميل الحالية. استخدم تسوية مناسبة.' };
+    }
+  }
+
+  // manager approval for exceptional cases (basic)
+  let approver = null;
+  const needsManager = !!force_without_invoice || (Number(override_refund_cents) > 0 && Number(override_refund_cents) !== total);
+  if (needsManager) {
+    approver = verifyApprover(db, manager_password);
+    if (!approver) return { ok: false, error: 'هذه العملية تحتاج موافقة المدير (كلمة سر المدير)' };
+  }
+
   let done = null;
   db.transaction(() => {
     const number = nextNumber(db, 'sale_returns', 'SRT-');
     const rid = db.prepare(`INSERT INTO sale_returns (number, invoice_id, customer_id, total_cents, refund_method, reason, user_id, created_at)
       VALUES (?,?,?,?,?,?,?,?)`).run(number, invoice_id, inv.customer_id, total, method, String(reason).trim(), user.id, ts).lastInsertRowid;
     const lineIns = db.prepare(`INSERT INTO sale_return_lines (return_id, invoice_line_id, product_id, qty_milli, unit_price_cents, restock) VALUES (?,?,?,?,?,?)`);
-    for (const p of picked) {
-      const line = inv.lines.find((l) => l.id === Number(p.invoice_line_id));
-      const restock = p.restock === false ? 0 : 1;
-      lineIns.run(rid, line.id, line.product_id, p.qty_milli, line.unit_price_cents, restock);
-      if (restock) {
+    for (const p of prepared) {
+      const line = p.line;
+      lineIns.run(rid, line.id, line.product_id, p.qty_milli, line.unit_price_cents, p.restock);
+      if (p.restock) {
         db.prepare('UPDATE stock SET qty_milli = qty_milli + ? WHERE product_id=? AND warehouse_id=1').run(p.qty_milli, line.product_id);
         db.prepare(`INSERT INTO stock_movements (product_id, warehouse_id, kind, qty_milli, unit_cost_cents, ref_type, ref_id, note, user_id, created_at)
           VALUES (?,1,'sale_return',?,?, 'sale_return', ?, ?, ?, ?)`).run(line.product_id, p.qty_milli, line.unit_cost_cents, invoice_id, 'مرتجع بيع ' + number, user.id, ts);
       } else {
         db.prepare(`INSERT INTO stock_movements (product_id, warehouse_id, kind, qty_milli, unit_cost_cents, ref_type, ref_id, note, user_id, created_at)
-          VALUES (?,1,'damage',0,?, 'sale_return', ?, ?, ?, ?)`).run(line.product_id, line.unit_cost_cents, invoice_id, 'مرتجع تالف مش بيرجع للمخزون ' + number, user.id, ts);
+          VALUES (?,1,'damage',0,?, 'sale_return', ?, ?, ?, ?)`).run(line.product_id, line.unit_cost_cents, invoice_id, 'مرتجع (' + (p.condition === 'inspection' ? 'يحتاج فحص' : 'تالف') + ') - لن يرجع للمخزون ' + number, user.id, ts);
       }
     }
-    if (method === 'credit' && inv.customer_id) db.prepare('UPDATE customers SET balance_cents = balance_cents - ? WHERE id=?').run(total, inv.customer_id);
-    else db.prepare(`INSERT INTO cashbox_movements (kind, method, amount_cents, ref_type, ref_id, note, user_id, created_at)
-      VALUES ('refund',?,?, 'sale_return', ?, ?, ?, ?)`).run(method, -total, invoice_id, 'مرتجع بيع ' + number, user.id, ts);
-    audit(db, user, 'sale.return', 'invoice', invoice_id, { number, total, method, reason: String(reason).trim() });
+
+    if (method === 'credit' || method === 'apply_new') {
+      if (inv.customer_id) db.prepare('UPDATE customers SET balance_cents = balance_cents - ? WHERE id=?').run(total, inv.customer_id);
+      // apply_new reduces customer due / creates credit effect; if no customer, keep as pending record only.
+    } else if (method === 'pending') {
+      // no cash movement, no customer balance change now; settlement handled later
+    } else {
+      // cash/card
+      db.prepare(`INSERT INTO cashbox_movements (kind, method, amount_cents, ref_type, ref_id, note, user_id, created_at)
+        VALUES ('refund',?,?, 'sale_return', ?, ?, ?, ?)`).run(method, -total, invoice_id, 'مرتجع بيع ' + number, user.id, ts);
+    }
+
+    audit(db, user, 'sale.return', 'invoice', invoice_id, { number, total, method, reason: String(reason).trim(), approved_by: approver ? approver.name : null, conditions: prepared.map((p)=>({product_id:p.line.product_id, condition:p.condition, qty_milli:p.qty_milli})) });
     done = { number, total };
   })();
   return { ok: true, number: done.number, total_cents: done.total };
+}
+
+function getSaleReturnContext(db, { invoice_id, invoice_number }) {
+  let inv = null;
+  if (invoice_id) inv = getInvoice(db, invoice_id);
+  if (!inv && invoice_number) {
+    const row = db.prepare("SELECT id FROM invoices WHERE number=? AND type='sale'").get(String(invoice_number).trim());
+    if (row) inv = getInvoice(db, row.id);
+  }
+  if (!inv) return { ok: false, error: 'الفاتورة غير موجودة' };
+  const lines = (inv.lines || []).map((l) => {
+    const prev = db.prepare(`SELECT COALESCE(SUM(sl.qty_milli),0) q FROM sale_return_lines sl JOIN sale_returns r ON r.id=sl.return_id WHERE sl.invoice_line_id=?`).get(l.id).q;
+    return { ...l, returned_milli: prev, remaining_milli: Math.max(0, l.qty_milli - prev) };
+  });
+  return { ok: true, invoice: { ...inv, lines } };
 }
 
 const listSaleReturns = (db) => db.prepare(`SELECT r.*, i.number AS invoice_number, c.name AS customer_name, u.name AS user_name
@@ -737,6 +790,7 @@ module.exports.paySupplier = paySupplier;
 module.exports.commitPurchaseReturn = commitPurchaseReturn;
 module.exports.commitSaleReturn = commitSaleReturn;
 module.exports.listSaleReturns = listSaleReturns;
+module.exports.getSaleReturnContext = getSaleReturnContext;
 module.exports.listPurchaseReturns = listPurchaseReturns;
 module.exports.commitStocktake = commitStocktake;
 module.exports.listStocktakes = listStocktakes;

@@ -98,6 +98,7 @@ function build(db, opts = {}) {
     'exchange.create': (p) => S.commitExchange(db, p, need()),
     'products.import': (p) => S.importProducts(db, p, need()),
     'returns.sale.list': () => S.listSaleReturns(db),
+    'returns.sale.context': (p) => S.getSaleReturnContext(db, p || {}),
     'stocktakes.list': () => S.listStocktakes(db),
     'stocktakes.create': (p) => S.commitStocktake(db, p, need()),
     'invoices.create': (p) => S.commitInvoice(db, p, need()),
