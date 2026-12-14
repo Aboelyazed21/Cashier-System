@@ -1959,9 +1959,14 @@
         const sup = state.suppliers.find((s) => s.id === Number(delsup.dataset.delsup));
         if (!sup) return;
         if (Number(sup.balance_cents || 0) > 0) { showErr('لا يمكن حذف المورد لوجود مستحقات مالية.'); return; }
-        const msg = 'سيتم حذف المورد نهائياً لو مفيش معاملات سابقة، أو تعطيله (أرشفة) لو له معاملات. هل تريد المتابعة؟';
+        /* A supplier with history is archived, not deleted, and the user is asked that exact
+           question before anything changes. */
+        const archive = Number(sup.history_count || 0) > 0;
+        const msg = archive
+          ? 'تم سداد جميع مستحقات المورد، هل تريد تعطيل حسابه؟'
+          : 'هل تريد حذف المورد نهائياً؟ مفيش معاملات سابقة عليه.';
         if (!confirm(msg)) return;
-        const r = await api('suppliers.delete', { id: sup.id });
+        const r = await api('suppliers.delete', { id: sup.id, confirm_deactivate: archive });
         if (!r.ok) { showErr(r.error); return; }
         state.suppliers = await api('suppliers.list'); renderSuppliers();
         toast(r.deactivated ? 'تم تعطيل حساب المورد' : 'تم حذف المورد');
@@ -2001,8 +2006,12 @@
         const c = state.customers.find((x) => x.id === Number(delcust.dataset.delcust));
         if (!c) return;
         if (Number(c.balance_cents || 0) > 0) { showErr('لا يمكن حذف العميل لوجود مديونية مستحقة.'); return; }
-        if (!confirm('سيتم حذف العميل نهائياً لو مفيش معاملات سابقة، أو تعطيله (أرشفة) لو له معاملات. هل تريد المتابعة؟')) return;
-        const r = await api('customers.delete', { id: c.id });
+        const archive = Number(c.history_count || 0) > 0;
+        const msg = archive
+          ? 'تم سداد جميع مستحقات العميل، هل تريد تعطيل حسابه؟'
+          : 'هل تريد حذف العميل نهائياً؟ مفيش معاملات سابقة عليه.';
+        if (!confirm(msg)) return;
+        const r = await api('customers.delete', { id: c.id, confirm_deactivate: archive });
         if (!r.ok) { showErr(r.error); return; }
         state.customers = await api('customers.list'); renderCustomers();
         toast(r.deactivated ? 'تم تعطيل حساب العميل' : 'تم حذف العميل');

@@ -1255,3 +1255,7 @@ body:has(.modal-layer:not([hidden])) .backup-banner{display:none!important}
 .view-pad::-webkit-scrollbar-thumb:hover,.ticket-body::-webkit-scrollbar-thumb:hover,.pgrid-wrap::-webkit-scrollbar-thumb:hover,.modal::-webkit-scrollbar-thumb:hover,.modal-body::-webkit-scrollbar-thumb:hover,.modal-layer::-webkit-scrollbar-thumb:hover,.stk-list::-webkit-scrollbar-thumb:hover,.panel::-webkit-scrollbar-thumb:hover,.perm-wrap::-webkit-scrollbar-thumb:hover,.rl-rows::-webkit-scrollbar-thumb:hover{
   background: #8F8778;
 }
+
+/* the page behind a dialog does not scroll while the dialog is open */
+body:has(.modal-layer:not([hidden])) .view-pad{overflow:hidden}
+.modal-layer{overscroll-behavior:contain}

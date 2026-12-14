@@ -167,8 +167,21 @@ function deleteCategory(db, id, user) {
 const listUnits = (db) => db.prepare('SELECT * FROM units WHERE is_active=1 ORDER BY id').all();
 
 /* ---------------- customers & suppliers ---------------- */
-const listCustomers = (db) => db.prepare(`SELECT c.*, (SELECT COUNT(*) FROM invoices i WHERE i.customer_id=c.id AND i.status='committed') invoices_count
-  FROM customers c ORDER BY c.name`).all();
+const CUSTOMER_TYPE_LABEL = { craftsman: 'صاحب صنعة / فني', retail: 'عميل عادي', contractor: 'مقاول' };
+const listCustomers = (db, f = {}) => {
+  const type = String((f.customer_type != null ? f.customer_type : f.type) || '').trim();
+  const q = String(f.q == null ? '' : f.q).trim();
+  return db.prepare(`SELECT c.*, (SELECT COUNT(*) FROM invoices i WHERE i.customer_id=c.id AND i.status='committed') invoices_count,
+      (SELECT COUNT(*) FROM invoices i WHERE i.customer_id=c.id)
+    + (SELECT COUNT(*) FROM sale_returns r WHERE r.customer_id=c.id) history_count
+    FROM customers c
+    WHERE ($type = '' OR c.customer_type = $type)
+      AND ($q = '' OR c.name LIKE '%' || $q || '%' OR COALESCE(c.phone,'') LIKE '%' || $q || '%'
+           OR COALESCE(c.address,'') LIKE '%' || $q || '%' OR c.customer_type LIKE '%' || $q || '%')
+      AND ($inactive = 1 OR c.is_active = 1)
+    ORDER BY c.name`).all({ type, q, inactive: f.include_inactive ? 1 : 0 })
+    .map((c) => ({ ...c, type_label: CUSTOMER_TYPE_LABEL[c.customer_type] || 'عميل عادي' }));
+};
 
 const CUSTOMER_TYPES = new Set(['craftsman','retail','contractor']);
 function saveCustomer(db, data, user) {
@@ -177,32 +190,36 @@ function saveCustomer(db, data, user) {
   const address = String(data.address || '').trim();
   const customer_type = String(data.customer_type || '').trim();
   const credit_limit_cents = Math.round(Number(data.credit_limit_cents) || 0);
-  if (!name) return { ok: false, error: 'اسم العميل مطلوب' };
-  if (!phone) return { ok: false, error: 'رقم تليفون العميل مطلوب' };
-  if (!/^\d{11}$/.test(phone)) return { ok: false, error: 'رقم التليفون لازم يكون 11 رقم بالضبط' };
-  if (!address) return { ok: false, error: 'عنوان العميل مطلوب' };
-  if (!CUSTOMER_TYPES.has(customer_type)) return { ok: false, error: 'نوع العميل مطلوب' };
-  if (credit_limit_cents < 0) return { ok: false, error: 'الحد الائتماني لازم يكون صفر أو أكبر' };
+  if (!name) return { ok: false, error: 'اسم العميل مطلوب', field: 'name' };
+  if (!phone) return { ok: false, error: 'رقم تليفون العميل مطلوب', field: 'phone' };
+  if (!/^\d{11}$/.test(phone)) return { ok: false, error: 'رقم التليفون لازم يكون 11 رقم بالضبط', field: 'phone' };
+  if (!address) return { ok: false, error: 'عنوان العميل مطلوب', field: 'address' };
+  if (!CUSTOMER_TYPES.has(customer_type)) return { ok: false, error: 'نوع العميل مطلوب', field: 'type' };
+  if (credit_limit_cents < 0) return { ok: false, error: 'الحد الائتماني لازم يكون صفر أو أكبر', field: 'credit_limit_cents' };
   const vals = [name, phone, address, customer_type, credit_limit_cents];
   if (data.id) {
     const ex = db.prepare('SELECT * FROM customers WHERE id=?').get(data.id);
     if (!ex) return { ok: false, error: 'العميل غير موجود' };
     db.prepare('UPDATE customers SET name=?, phone=?, address=?, customer_type=?, credit_limit_cents=? WHERE id=?').run(...vals, data.id);
     audit(db, user, 'customer.update', 'customer', data.id, { before: { name: ex.name, phone: ex.phone, address: ex.address, customer_type: ex.customer_type, credit_limit_cents: ex.credit_limit_cents }, after: { name, phone, address, customer_type, credit_limit_cents } });
-    return { ok: true, id: data.id };
+    return { ok: true, id: data.id, updated: true };
   }
   const info = db.prepare('INSERT INTO customers (name, phone, address, customer_type, credit_limit_cents, created_at) VALUES (?,?,?,?,?,?)').run(...vals, now());
   audit(db, user, 'customer.create', 'customer', info.lastInsertRowid, { name, phone, address, customer_type });
   return { ok: true, id: info.lastInsertRowid };
 }
 
-function deleteCustomer(db, { id }, user) {
+function deleteCustomer(db, { id, confirm_deactivate }, user) {
   const c = db.prepare('SELECT * FROM customers WHERE id=?').get(id);
   if (!c) return { ok: false, error: 'العميل غير موجود' };
-  if (Number(c.balance_cents || 0) > 0) return { ok: false, error: 'لا يمكن حذف العميل لوجود مديونية مستحقة.' };
+  if (Number(c.balance_cents || 0) > 0) return { ok: false, code: 'has_debt', error: 'لا يمكن حذف العميل لوجود مديونية مستحقة.' };
   const hasHistory = db.prepare("SELECT 1 FROM invoices WHERE customer_id=? LIMIT 1").get(id)
     || (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='customer_payments'").get() ? db.prepare("SELECT 1 FROM customer_payments WHERE customer_id=? LIMIT 1").get(id) : null)
     || db.prepare("SELECT 1 FROM sale_returns WHERE customer_id=? LIMIT 1").get(id);
+  /* Same rule as suppliers: the archive step waits for an explicit yes. */
+  if (hasHistory && !confirm_deactivate) {
+    return { ok: false, code: 'has_history', error: 'تم سداد جميع مستحقات العميل، هل تريد تعطيل حسابه؟' };
+  }
   if (hasHistory) {
     db.prepare('UPDATE customers SET is_active=0 WHERE id=?').run(id);
     audit(db, user, 'customer.deactivate', 'customer', id, { name: c.name });
@@ -213,7 +230,13 @@ function deleteCustomer(db, { id }, user) {
   return { ok: true, deleted: true };
 }
 
-const listSuppliers = (db) => db.prepare('SELECT * FROM suppliers ORDER BY name').all();
+/* Every supplier is listed, including archived ones, so a deactivated account can still be found
+   and reopened. history_count lets the delete flow ask the archive question before acting. */
+const listSuppliers = (db) => db.prepare(`SELECT s.*,
+    (SELECT COUNT(*) FROM purchases p WHERE p.supplier_id=s.id)
+  + (SELECT COUNT(*) FROM supplier_payments sp WHERE sp.supplier_id=s.id)
+  + (SELECT COUNT(*) FROM purchase_returns pr WHERE pr.supplier_id=s.id) history_count
+  FROM suppliers s ORDER BY s.name`).all();
 
 /* ---------------- invoices ---------------- */
 function nextInvoiceNumber(db) {
@@ -509,30 +532,36 @@ function saveSupplier(db, data, user) {
   const name = String(data.name || '').trim();
   const phone = String(data.phone || '').trim();
   const address = String(data.address || '').trim();
-  if (!name) return { ok: false, error: 'اسم المورد مطلوب' };
-  if (!phone) return { ok: false, error: 'رقم تليفون المورد مطلوب' };
-  if (!/^\d{11}$/.test(phone)) return { ok: false, error: 'رقم التليفون لازم يكون 11 رقم بالضبط' };
-  if (!address) return { ok: false, error: 'عنوان المورد مطلوب' };
+  if (!name) return { ok: false, error: 'اسم المورد مطلوب', field: 'name' };
+  if (!phone) return { ok: false, error: 'رقم تليفون المورد مطلوب', field: 'phone' };
+  if (!/^\d{11}$/.test(phone)) return { ok: false, error: 'رقم التليفون لازم يكون 11 رقم بالضبط', field: 'phone' };
+  if (!address) return { ok: false, error: 'عنوان المورد مطلوب', field: 'address' };
   const vals = [name, phone, address];
   if (data.id) {
     const ex = db.prepare('SELECT * FROM suppliers WHERE id=?').get(data.id);
     if (!ex) return { ok: false, error: 'المورد غير موجود' };
     db.prepare('UPDATE suppliers SET name=?, phone=?, address=? WHERE id=?').run(...vals, data.id);
     audit(db, user, 'supplier.update', 'supplier', data.id, { before: { name: ex.name, phone: ex.phone, address: ex.address }, after: { name, phone, address } });
-    return { ok: true, id: data.id };
+    return { ok: true, id: data.id, updated: true };
   }
   const info = db.prepare('INSERT INTO suppliers (name, phone, address, created_at) VALUES (?,?,?,?)').run(...vals, now());
   audit(db, user, 'supplier.create', 'supplier', info.lastInsertRowid, { name, phone, address });
   return { ok: true, id: info.lastInsertRowid };
 }
 
-function deleteSupplier(db, { id }, user) {
+function deleteSupplier(db, { id, confirm_deactivate }, user) {
   const sup = db.prepare('SELECT * FROM suppliers WHERE id=?').get(id);
   if (!sup) return { ok: false, error: 'المورد غير موجود' };
-  if (Number(sup.balance_cents || 0) > 0) return { ok: false, error: 'لا يمكن حذف المورد لوجود مستحقات مالية.' };
+  if (Number(sup.balance_cents || 0) > 0) return { ok: false, code: 'has_debt', error: 'لا يمكن حذف المورد لوجود مستحقات مالية.' };
   const hasHistory = db.prepare('SELECT 1 FROM purchases WHERE supplier_id=? LIMIT 1').get(id)
     || db.prepare('SELECT 1 FROM supplier_payments WHERE supplier_id=? LIMIT 1').get(id)
     || db.prepare('SELECT 1 FROM purchase_returns WHERE supplier_id=? LIMIT 1').get(id);
+  /* A supplier with history is archived, never deleted, and only after the user says yes to
+     that specific question. Without the confirmation this returns the question instead of acting,
+     so nothing is deactivated behind the user's back. */
+  if (hasHistory && !confirm_deactivate) {
+    return { ok: false, code: 'has_history', error: 'تم سداد جميع مستحقات المورد، هل تريد تعطيل حسابه؟' };
+  }
   if (hasHistory) {
     db.prepare('UPDATE suppliers SET is_active=0 WHERE id=?').run(id);
     audit(db, user, 'supplier.deactivate', 'supplier', id, { name: sup.name });
@@ -790,6 +819,7 @@ const listStocktakes = (db) => db.prepare(`SELECT s.*, u.name AS user_name, a.na
 
 module.exports.saveSupplier = saveSupplier;
 module.exports.deleteSupplier = deleteSupplier;
+module.exports.deleteCustomer = deleteCustomer;
 module.exports.commitPurchase = commitPurchase;
 module.exports.getPurchase = getPurchase;
 module.exports.listPurchases = listPurchases;

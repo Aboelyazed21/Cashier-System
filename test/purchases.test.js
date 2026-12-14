@@ -22,7 +22,7 @@ function freshDb(t) {
 }
 
 function supplier(db, name) {
-  const r = svc.saveSupplier(db, { name: name || 'مورد اختبار' }, USER);
+  const r = svc.saveSupplier(db, { name: name || 'مورد اختبار', phone: '01012345678', address: 'أسيوط' }, USER);
   assert.strictEqual(r.ok, true, r.error);
   return r.id;
 }
