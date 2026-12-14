@@ -3,12 +3,14 @@
 const S = require('./services');
 const { audit } = require('./services');
 const F = require('./finance');
+const X = require('./excel');
 
 function build(db, opts = {}) {
   const fs = require('fs');
   const path = require('path');
   const crypto = require('crypto');
   const imagesDir = opts.imagesDir || path.join(process.cwd(), 'data', 'images');
+  const templatesDir = opts.templatesDir || path.join(imagesDir, '..', 'templates');
   F.ensureSchema(db);
   const session = { user: null };
   const need = () => {
@@ -22,6 +24,7 @@ function build(db, opts = {}) {
     'categories.save', 'categories.delete', 'customers.save',
     'suppliers.save', 'suppliers.pay', 'suppliers.list', 'suppliers.delete',
     'purchases.list', 'purchases.get', 'purchases.create', 'purchases.return', 'purchases.returns',
+    'purchases.template', 'purchases.parseFile',
     'returns.sale.create', 'exchange.create', 'products.import', 'stocktakes.list', 'stocktakes.create',
     'images.save', 'images.remove',
     'shifts.list', 'shifts.any', 'cashbox.summary', 'cashbox.movements', 'cashbox.withdraw', 'cashbox.deposit',
@@ -33,7 +36,7 @@ function build(db, opts = {}) {
   const H = {
     'auth.login': (p) => {
       const r = S.login(db, p);
-      if (r.ok) { session.user = r.user; const remember = !p || p.remember !== false; if (remember) r.token = S.createSession(db, r.user.id); }
+      if (r.ok) { session.user = r.user; const remember = !p || p.remember !== false; if (remember) r.token = S.replaceSession(db, p && p.previous_token, r.user.id); }
       return r;
     },
     'auth.resume': (p) => { const r = S.resumeSession(db, p && p.token); if (r.ok) session.user = r.user; return r; },
@@ -87,6 +90,8 @@ function build(db, opts = {}) {
     'suppliers.delete': (p) => S.deleteSupplier(db, p || {}, need()),
     'suppliers.pay': (p) => S.paySupplier(db, p, need()),
     'purchases.list': () => S.listPurchases(db),
+    'purchases.template': () => X.writeTemplate(templatesDir),
+    'purchases.parseFile': (p) => X.parsePurchaseFile(db, p && p.base64),
     'purchases.get': (p) => S.getPurchase(db, p.id),
     'purchases.create': (p) => S.commitPurchase(db, p, need()),
     'purchases.return': (p) => S.commitPurchaseReturn(db, p, need()),

@@ -64,9 +64,26 @@
   const storedToken = () => { try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; } };
   const storedEmail = () => { try { return localStorage.getItem(LAST_EMAIL_KEY) || ''; } catch (e) { return ''; } };
 
-  const showLogin = async () => {
+  const loginFieldFail = (sel, message) => {
+    const wrap = $(sel);
+    if (wrap) wrap.classList.add('is-invalid');
+    const err = $('#loginErr');
+    if (err) { err.classList.remove('is-info'); err.textContent = message; }
+  };
+  const loginClear = () => {
+    $$('#loginScreen .fld').forEach((f) => f.classList.remove('is-invalid'));
+    const err = $('#loginErr');
+    if (err) { err.textContent = ''; err.classList.remove('is-info'); }
+  };
+
+  const showLogin = async (message, isInfo) => {
     $('#loginScreen').hidden = false;
-    $('#loginErr').textContent = '';
+    loginClear();
+    if (message) {
+      const err = $('#loginErr');
+      err.textContent = message;
+      if (isInfo) err.classList.add('is-info');
+    }
     $('#loginPass').value = '';
     const em = $('#loginEmail');
     if (em && !em.value) em.value = storedEmail();
@@ -81,18 +98,24 @@
   };
 
   const doLogin = async (email, password) => {
-    const btn = $('#loginBtn'); const err = $('#loginErr');
-    if (!email || !password) { err.textContent = 'اكتب الإيميل وكلمة السر'; return; }
-    btn.disabled = true; err.textContent = 'جاري تسجيل الدخول...';
+    const btn = $('#loginBtn');
+    if (btn && btn.dataset.busy) return;
+    loginClear();
+    if (!String(email || '').trim()) { loginFieldFail('#fLoginEmail', 'اكتب البريد الإلكتروني'); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) { loginFieldFail('#fLoginEmail', 'البريد الإلكتروني مش صحيح'); return; }
+    if (!String(password || '')) { loginFieldFail('#fLoginPass', 'اكتب كلمة السر'); return; }
+    if (btn) { btn.dataset.busy = '1'; btn.disabled = true; btn.textContent = 'جاري الدخول…'; }
     const remember = $('#loginRemember') ? $('#loginRemember').checked : true;
-    const r = await api('auth.login', { email, password, remember });
-    btn.disabled = false;
-    if (!r.ok) { $('#loginErr').textContent = r.error || 'الإيميل أو كلمة السر غلط'; $('#loginPass').value = ''; return; }
-    err.textContent = '';
-    try {
-      if (r.token) localStorage.setItem(TOKEN_KEY, r.token); else localStorage.removeItem(TOKEN_KEY);
-      localStorage.setItem(LAST_EMAIL_KEY, String(email || '').trim());
-    } catch (e) {}
+    const previous = storedToken();
+    const r = await api('auth.login', { email: String(email).trim(), password, remember, previous_token: previous || null });
+    if (btn) { delete btn.dataset.busy; btn.disabled = false; btn.textContent = 'دخول'; }
+    if (!r.ok) {
+      loginFieldFail('#fLoginPass', r.error || 'الإيميل أو كلمة السر غلط');
+      $('#loginPass').value = '';
+      return;
+    }
+    /* the device keeps a random token, never the password */
+    try { if (r.token) localStorage.setItem(TOKEN_KEY, r.token); else localStorage.removeItem(TOKEN_KEY); localStorage.setItem(LAST_EMAIL_KEY, String(email || '').trim()); } catch (e) {}
     state.user = r.user;
     $('#loginScreen').hidden = true;
     await startAuthed();
@@ -390,10 +413,7 @@
         <div class="rc-grand"><span>الإجمالي</span><b>${money(inv.total_cents)} ج.م</b></div>
         <div class="rc-pay"><span>الدفع</span><b>${inv.paid_cash_cents ? 'كاش ' + money(inv.paid_cash_cents) : ''} ${inv.paid_card_cents ? '· كارت ' + money(inv.paid_card_cents) : ''} ${inv.credit_cents ? '· آجل ' + money(inv.credit_cents) : ''}</b></div>
         <div class="rc-foot">شكرًا لتعاملكم معانا</div>
-        <div class="rc-dev-footer" aria-label="CORTX branding">
-          <div class="rc-dev-name">CORTX للبرمجيات</div>
-          <div class="rc-dev-phone" dir="ltr">01067815669</div>
-        </div>
+        <div class="rc-brand" id="receiptBrand"><span>CORTX للبرمجيات</span><span dir="ltr">01067815669</span></div>
       </div>`;
     setView('receipt');
   };
@@ -609,6 +629,7 @@
   /* ---------- customers ---------- */
   const CTYPE = { craftsman: 'صاحب صنعة / فني', retail: 'عميل عادي', contractor: 'مقاول' };
   const ctypeLabel = (v) => CTYPE[v] || 'عميل عادي';
+  const XLSX_COLUMNS = ['كود الصنف', 'الباركود', 'الكمية', 'سعر الشراء'];
   const renderCustomers = async () => {
     const list = await api('customers.list');
     state.customers = list;
@@ -890,10 +911,7 @@
     const due = sups.reduce((t, s) => t + s.balance_cents, 0);
     $('#purPad').innerHTML = `
       <div class="mhead"><div><p>${list.length} فاتورة شراء — متوسط التكلفة المرجح بيتحدّث مع كل فاتورة</p></div>
-        <div class="mhead-acts">
-          ${window.webExcel ? '<button class="ghost-btn" id="purTemplate">نموذج Excel</button><button class="ghost-btn" id="purImport">استيراد Excel</button><input type="file" id="purFile" accept=".xlsx,.xls,.csv" hidden>' : ''}
-          <button class="ghost-btn" id="newPurchase">+ فاتورة مشتريات</button>
-        </div></div>
+        <div class="mhead-acts"><button class="ghost-btn" id="impPurchase">استيراد من Excel</button><button class="ghost-btn" id="newPurchase">+ فاتورة مشتريات</button></div></div>
       <div class="stat-row">
         <div class="stat"><div class="stat-label">إجمالي المشتريات</div><div class="stat-val">${money(total)} <small>ج.م</small></div><div class="stat-sub">كل الفواتير</div></div>
         <div class="stat"><div class="stat-label">مدفوع نقدًا</div><div class="stat-val">${money(list.reduce((t, p) => t + p.paid_cents, 0))} <small>ج.م</small></div><div class="stat-sub">خارج من الخزينة</div></div>
@@ -1094,6 +1112,85 @@
       if (!r.ok) { delete btn.dataset.busy; btn.disabled = false; $('#retErr').textContent = r.error; return; }
       closeModal(); await reloadData(); if (state.view === 'returns') renderReturns(); toast('تم تسجيل مرتجع المبيعات ' + (r.number || ''));
     };
+  };
+
+  /* ---------- purchase invoice import from a spreadsheet (FR-006) ---------- */
+  /* The file is read here and parsed by the process that owns the database, so nothing needs the
+     network. The preview is built from the parse result; nothing is written until حفظ. */
+  const readFileBase64 = (file) => new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => { const s = String(fr.result || ''); resolve(s.slice(s.indexOf(',') + 1)); };
+    fr.onerror = () => reject(new Error('الملف مش مقروء'));
+    fr.readAsDataURL(file);
+  });
+
+  const purchaseImport = async () => {
+    const tpl = await api('purchases.template');
+    openModal(`<div class="modal-head"><div><h3>استيراد فاتورة مشتريات من Excel</h3><p>الأعمدة: ${XLSX_COLUMNS.map((c) => esc(c)).join(' · ')}</p></div><button class="icon-btn" data-close>×</button></div>
+      <div class="imp-tpl"><span>النموذج:</span> <code dir="ltr">${esc(tpl.path || tpl.name || '')}</code>
+        <button class="mini-btn" id="impTplOpen">افتح مجلد النموذج</button></div>
+      <label class="fld"><span>ملف الفاتورة (.xlsx)</span><input class="input" type="file" id="impFile" accept=".xlsx,.xls"></label>
+      <label class="fld"><span>المورد</span><select class="input" id="impSup">
+        ${state.suppliers.filter((s) => s.is_active).map((s) => `<option value="${s.id}">${esc(s.name)} — مستحق ${money(s.balance_cents)}</option>`).join('')}</select></label>
+      <div class="fgrid">
+        <label class="fld"><span>طريقة الدفع</span><select class="input" id="impMethod">
+          <option value="cash">نقدي بالكامل</option><option value="credit">آجل بالكامل</option><option value="partial">دفع جزئي</option></select></label>
+        <label class="fld"><span>المدفوع الآن (للدفع الجزئي)</span><input class="input" id="impPaid" inputmode="decimal" placeholder="0"></label>
+      </div>
+      <div id="impPreview"></div>
+      <div class="pay-err" id="impErr"></div>
+      <div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="impSave" disabled>حفظ الفاتورة</button></div>`, 'modal-wide');
+    state._imp = { parsed: null, token: 'pur-imp-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) };
+    $('#impTplOpen').onclick = () => { if (window.api && window.api.openDataFolder) window.api.openDataFolder(); else toast('النموذج في المسار المكتوب فوق'); };
+    $('#impFile').onchange = async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      $('#impErr').textContent = '';
+      $('#impPreview').innerHTML = '<p class="pane-hint">بيتقرأ الملف…</p>';
+      $('#impSave').disabled = true;
+      try {
+        const base64 = await readFileBase64(file);
+        const r = await api('purchases.parseFile', { base64 });
+        if (!r.ok) { state._imp.parsed = null; $('#impPreview').innerHTML = ''; $('#impErr').textContent = r.error; return; }
+        state._imp.parsed = r;
+        renderImportPreview(r);
+      } catch (err) {
+        $('#impPreview').innerHTML = '';
+        $('#impErr').textContent = err.message || 'الملف مش مقروء';
+      }
+    };
+    $('#impSave').onclick = async () => {
+      const btn = $('#impSave');
+      const parsed = state._imp && state._imp.parsed;
+      if (!parsed || !parsed.valid.length || btn.dataset.busy) return;
+      const method = $('#impMethod').value;
+      const paidRaw = $('#impPaid').value.trim();
+      if (method === 'partial' && paidRaw === '') { $('#impErr').textContent = 'اكتب المبلغ المدفوع'; return; }
+      btn.dataset.busy = '1'; btn.disabled = true;
+      const r = await api('purchases.create', {
+        supplier_id: Number($('#impSup').value),
+        items: parsed.valid.map((v) => ({ product_id: v.product_id, qty_milli: v.qty_milli, unit_cost_cents: v.unit_cost_cents })),
+        pay_method: method,
+        paid_cents: Math.round(Number(paidRaw || 0) * 100),
+        client_token: state._imp.token,
+      });
+      if (!r.ok) { delete btn.dataset.busy; btn.disabled = false; $('#impErr').textContent = r.error; return; }
+      state._imp = null;
+      closeModal(); await reloadData(); renderPurchases();
+      toast('فاتورة المشتريات ' + r.purchase.number + ' اتسجلت من Excel');
+    };
+  };
+
+  const renderImportPreview = (r) => {
+    const rows = r.valid.map((v) => `<div class="rtable-row" style="grid-template-columns:1.6fr .7fr .8fr .8fr"><span class="strong">${esc(v.name)}</span><span class="n">${v.qty}</span><span class="n">${money(v.unit_cost_cents)}</span><span class="n strong">${money(v.line_total_cents)}</span></div>`).join('');
+    const bad = r.rejected.length
+      ? `<div class="imp-rej"><h4>صفوف مرفوضة (${r.rejected.length})</h4>${r.rejected.map((b) => `<div class="imp-rej-row"><b>صف ${b.row}</b><span>${esc(b.reason)}</span></div>`).join('')}</div>`
+      : '';
+    $('#impPreview').innerHTML = `
+      <div class="imp-sum"><span class="ok">${r.valid_count} صف سليم</span><span class="${r.rejected_count ? 'bad' : ''}">${r.rejected_count} صف مرفوض</span><span class="tot">إجمالي الفاتورة ${money(r.total_cents)} ج.م</span></div>
+      ${r.valid.length ? `<div class="panel"><div class="rtable-head" style="grid-template-columns:1.6fr .7fr .8fr .8fr"><span>الصنف</span><span>الكمية</span><span>سعر الشراء</span><span>الإجمالي</span></div>${rows}</div>` : '<p class="pane-hint">مفيش صفوف سليمة في الملف.</p>'}
+      ${bad}`;
+    $('#impSave').disabled = !r.valid.length;
   };
 
   const renderReturns = async () => {
@@ -1470,102 +1567,6 @@
   /* ---------- Excel (web build) ---------- */
   const EXCEL_COLS = ['SKU', 'الباركود', 'الاسم', 'التصنيف', 'التصنيف الفرعي', 'الوحدة', 'العلامة التجارية', 'سعر الشراء', 'سعر القطاعي', 'الحد الأدنى', 'مكان التخزين', 'الكمية الافتتاحية', 'تكلفة الوحدة'];
   const stamp = () => new Date().toISOString().slice(0, 10);
-  /* ---------- purchase excel import (FR-PUR-002) ---------- */
-  const purExcelTemplate = async () => {
-    if (!window.webExcel) return toast('ميزة Excel غير متاحة', true);
-    await window.webExcel.download('نموذج-استيراد-فواتير-المشتريات.xlsx', [
-      { supplier_name: 'مورد المثال', supplier_phone: '01000000000', product_sku: 'SKU-001', product_barcode: '', product_name: 'مسمار 10 سم', qty: 5, unit_cost: 12.5, paid: 62.5, payment_method: 'cash', note: 'فاتورة استيراد', date: '2026-12-14' }
-    ]);
-    toast('تم تنزيل نموذج فواتير المشتريات');
-  };
-
-  const purImportCommit = async (groups) => {
-    let okCount = 0; let fail = 0; let lastErr = '';
-    for (const g of groups) {
-      const r = await api('purchases.create', g.payload);
-      if (r && r.ok) okCount++; else { fail++; lastErr = (r && r.error) || 'فشل حفظ فاتورة'; }
-    }
-    closeModal();
-    await reloadData();
-    renderPurchases();
-    if (fail) toast('تم إنشاء ' + okCount + ' فاتورة، وفشل ' + fail + (lastErr ? (' — ' + lastErr) : ''), true);
-    else toast('تم استيراد فواتير المشتريات بنجاح (' + okCount + ')');
-  };
-
-  const purExcelImportFile = async (file) => {
-    try {
-      if (!window.webExcel) return toast('ميزة Excel غير متاحة', true);
-      const rows = await window.webExcel.readFile(file);
-      if (!rows.length) return toast('الملف فاضي', true);
-      const sups = await api('suppliers.list');
-      const supList = Array.isArray(sups) ? sups : [];
-      const bySku = new Map(); const byBarcode = new Map(); const byName = new Map();
-      state.products.forEach((p) => {
-        if (p.sku) bySku.set(String(p.sku).trim().toLowerCase(), p);
-        if (p.barcode) byBarcode.set(String(p.barcode).trim(), p);
-        if (p.custom_barcode) byBarcode.set(String(p.custom_barcode).trim(), p);
-        if (p.name) byName.set(String(p.name).trim().toLowerCase(), p);
-      });
-      const supByName = new Map(); const supByPhone = new Map();
-      supList.forEach((sp) => { if (sp.name) supByName.set(String(sp.name).trim().toLowerCase(), sp); if (sp.phone) supByPhone.set(String(sp.phone).trim(), sp); });
-      const errors = []; const prepared = [];
-      rows.forEach((row, i) => {
-        const lineNo = i + 2;
-        const supplierName = String(row.supplier_name || row['المورد'] || '').trim();
-        const supplierPhone = String(row.supplier_phone || row['هاتف المورد'] || '').trim();
-        const sku = String(row.product_sku || row.sku || row['SKU'] || row['كود المنتج'] || '').trim();
-        const barcode = String(row.product_barcode || row.barcode || row['باركود'] || '').trim();
-        const pname = String(row.product_name || row.name || row['المنتج'] || '').trim();
-        const qty = Number(row.qty || row.quantity || row['الكمية'] || 0);
-        const unitCost = Number(row.unit_cost || row.cost || row['سعر الشراء'] || row['التكلفة'] || 0);
-        const paid = Number(row.paid || row['المدفوع'] || 0);
-        const method = String(row.payment_method || row.method || row['طريقة الدفع'] || 'cash').trim().toLowerCase();
-        const note = String(row.note || row['ملاحظة'] || 'استيراد Excel').trim();
-        const date = String(row.date || row['التاريخ'] || '').trim();
-        const supplier = (supplierPhone && supByPhone.get(supplierPhone)) || (supplierName && supByName.get(supplierName.toLowerCase())) || null;
-        const product = (sku && bySku.get(sku.toLowerCase())) || (barcode && byBarcode.get(barcode)) || (pname && byName.get(pname.toLowerCase())) || null;
-        const qtyMilli = Math.round(qty * 1000);
-        const unitCostCents = Math.round(unitCost * 100);
-        const paidCents = Math.round(paid * 100);
-        const rowErrors = [];
-        if (!supplier) rowErrors.push('المورد غير موجود');
-        if (!product) rowErrors.push('المنتج غير موجود (SKU/باركود/اسم)');
-        if (!(qtyMilli > 0)) rowErrors.push('الكمية غير صحيحة');
-        if (!(unitCostCents >= 0)) rowErrors.push('سعر الشراء غير صحيح');
-        if (!['cash','credit','partial','card','wallet','transfer'].includes(method)) rowErrors.push('طريقة الدفع غير صحيحة');
-        if (rowErrors.length) errors.push('صف ' + lineNo + ': ' + rowErrors.join('، '));
-        prepared.push({ lineNo, supplier, product, qtyMilli, unitCostCents, paidCents, method: ['cash','credit','partial'].includes(method) ? method : 'cash', note, date, rowErrors });
-      });
-      const valid = prepared.filter((r) => !r.rowErrors.length);
-      const groupsMap = new Map();
-      valid.forEach((r) => {
-        const key = [r.supplier.id, r.date || '', r.note || '', r.method].join('|');
-        if (!groupsMap.has(key)) groupsMap.set(key, { supplier: r.supplier, date: r.date, note: r.note, method: r.method, lines: [], paidCents: 0 });
-        const g = groupsMap.get(key);
-        g.lines.push({ product_id: r.product.id, name: r.product.name, qty_milli: r.qtyMilli, unit_cost_cents: r.unitCostCents });
-        g.paidCents += r.paidCents;
-      });
-      const groups = Array.from(groupsMap.values()).map((g) => {
-        const total = g.lines.reduce((t,l)=>t + Math.round(l.unit_cost_cents*l.qty_milli/1000),0);
-        let paid_cents = g.paidCents;
-        if (g.method === 'cash') paid_cents = total;
-        if (g.method === 'credit') paid_cents = 0;
-        if (g.method === 'partial') paid_cents = Math.min(total, Math.max(0, paid_cents));
-        return { ...g, payload: { supplier_id: g.supplier.id, date: g.date || undefined, note: g.note || 'استيراد Excel', method: g.method, paid_cents, lines: g.lines } , total };
-      });
-      const errHtml = errors.length ? '<div class="danger-box" style="margin-top:10px"><b>أخطاء ('+errors.length+')</b><div style="margin-top:6px;max-height:140px;overflow:auto;font-size:12px">'+errors.slice(0,30).map(esc).join('<br>')+(errors.length>30?'<br>...':'')+'</div></div>' : '<div class="ok-box" style="margin-top:10px">لا توجد أخطاء في الصفوف الصالحة.</div>';
-      openModal('<div class="modal-head"><div><h3>استيراد فواتير المشتريات</h3><p>'+esc(file.name)+' — صفوف صالحة: '+valid.length+' / '+rows.length+'</p></div><button class="icon-btn" data-close>×</button></div>' +
-        '<div class="hint-box">سيتم إنشاء فواتير شراء فعلية (تحديث مخزون + متوسط تكلفة + قيد مالي) للصفوف الصالحة فقط.</div>' +
-        errHtml +
-        '<div class="panel" style="margin-top:10px"><div class="rtable-head" style="grid-template-columns:1.4fr .8fr .8fr .8fr"><span>المورد</span><span>عدد الأصناف</span><span>الإجمالي</span><span>الدفع</span></div>' +
-          groups.map((g)=>'<div class="rtable-row" style="grid-template-columns:1.4fr .8fr .8fr .8fr"><span class="strong">'+esc(g.supplier.name)+'</span><span class="n">'+g.lines.length+'</span><span class="n">'+money(g.total)+'</span><span>'+esc(g.method)+'</span></div>').join('') + (groups.length ? '' : '<div class="empty-note">لا توجد صفوف صالحة للاستيراد</div>') +
-        '</div>' +
-        '<div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="purImportGo" '+(groups.length?'':'disabled')+'>تنفيذ الاستيراد ('+groups.length+' فاتورة)</button></div>', 'modal-wide');
-      const go = $('#purImportGo');
-      if (go) go.onclick = async () => { go.disabled = true; go.textContent = 'جاري الاستيراد...'; await purImportCommit(groups); };
-    } catch (e) { toast(e.message || 'فشل قراءة الملف', true); }
-  };
-
   const excelTemplate = async () => {
     const units = await api('units.list'); const cats = await api('categories.list');
     const ex = [
@@ -1685,7 +1686,7 @@
 
   /* ---------- bind ---------- */
   const bind = () => {
-    document.addEventListener('change', (e) => { if (e.target && e.target.id === 'prodFile' && e.target.files[0]) excelImportFile(e.target.files[0]); if (e.target && e.target.id === 'purFile' && e.target.files[0]) purExcelImportFile(e.target.files[0]); });
+    document.addEventListener('change', (e) => { if (e.target && e.target.id === 'prodFile' && e.target.files[0]) excelImportFile(e.target.files[0]); });
     $('#railNav').addEventListener('click', (e) => { const b = e.target.closest('.rail-btn'); if (b) setView(b.dataset.view); });
     const doLogout = async () => {
       if (state.cart.length && !confirm('فيه فاتورة مفتوحة، لو خرجت هتتفرغ. نخرج؟')) return;
@@ -1819,6 +1820,7 @@
         return;
       }
       if (t.id === 'saveSettings') { saveSettings(); return; }
+      if (t.id === 'impPurchase') { purchaseImport(); return; }
       if (t.id === 'newPurchase') { state._purForm = null; state._purLines = []; purchaseForm([], null); return; }
       if (t.id === 'newSupplier') {
         openModal(`<div class="modal-head"><div><h3>مورد جديد</h3></div><button class="icon-btn" data-close>×</button></div>
@@ -1869,8 +1871,6 @@
       if (t.id === 'prodTemplate') { excelTemplate(); return; }
       if (t.id === 'prodExport') { excelExportProducts(); return; }
       if (t.id === 'prodImport') { $('#prodFile').value = ''; $('#prodFile').click(); return; }
-      if (t.id === 'purTemplate') { purExcelTemplate(); return; }
-      if (t.id === 'purImport') { $('#purFile').value = ''; $('#purFile').click(); return; }
       if (t.id === 'custExport') { excelExportCustomers(); return; }
       if (t.id === 'invExport') { excelExportInvoices(); return; }
       if (t.id === 'newStocktake') { stocktakeForm(); return; }
@@ -2091,7 +2091,14 @@
     let me = await api('auth.me');
     if (!me || !me.ok) {
       const tk = storedToken();
-      if (tk) { me = await api('auth.resume', { token: tk }); if (!me || !me.ok) { try { localStorage.removeItem(TOKEN_KEY); } catch (e) {} } }
+      if (tk) {
+        me = await api('auth.resume', { token: tk });
+        if (!me || !me.ok) {
+          try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
+          await showLogin(me && me.reason === 'expired' ? 'الجلسة المحفوظة على الجهاز انتهت، سجّل الدخول من تاني' : 'الجلسة المحفوظة مش صالحة، سجّل الدخول من تاني', true);
+          return;
+        }
+      }
     }
     if (me && me.ok) {
       state.user = me.user; $('#loginScreen').hidden = true;

@@ -494,13 +494,21 @@ function createSession(db, userId, days) {
 }
 
 function resumeSession(db, token) {
-  if (!token) return { ok: false };
+  if (!token) return { ok: false, reason: 'missing' };
   const row = db.prepare(`SELECT u.*, s.token AS session_token, s.expires_at AS session_expires
-    FROM web_sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND u.is_active = 1`).get(String(token));
-  if (!row) return { ok: false };
-  if (row.session_expires < now()) { db.prepare('DELETE FROM web_sessions WHERE token = ?').run(String(token)); return { ok: false }; }
+    FROM web_sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?`).get(String(token));
+  if (!row) return { ok: false, reason: 'invalid' };
+  if (row.session_expires < now()) { db.prepare('DELETE FROM web_sessions WHERE token = ?').run(String(token)); return { ok: false, reason: 'expired' }; }
+  if (!row.is_active) { db.prepare('DELETE FROM web_sessions WHERE token = ?').run(String(token)); return { ok: false, reason: 'inactive' }; }
   const { password_hash, session_token, session_expires, ...safe } = row;
   return { ok: true, user: safe };
+}
+
+/* A device keeps one remembered session at a time: signing in again (same or another account)
+   drops the token that was on the device before. */
+function replaceSession(db, previousToken, userId, days) {
+  if (previousToken) dropSession(db, previousToken);
+  return createSession(db, userId, days);
 }
 
 function dropSession(db, token) {
@@ -517,7 +525,7 @@ module.exports = {
   settingsAll, getSetting, audit, listProducts, getProduct, saveProduct, setProductActive, productMovements, adjustStock,
   applyIncomingCost, listCategories, saveCategory, deleteCategory, listUnits, listCustomers, saveCustomer, listSuppliers,
   commitInvoice, getInvoice, listInvoices, cancelInvoice, listHeld, holdInvoice, dropHeld, dashboard, updateSettings,
-  login, verifyManager, createSession, resumeSession, dropSession, priceFor,
+  login, verifyManager, createSession, resumeSession, dropSession, replaceSession, priceFor,
 };
 
 /* ================= phase 2 ================= */
