@@ -1225,19 +1225,21 @@ body:has(.modal-layer:not([hidden])) .backup-banner{display:none!important}
 
 
 /* visible scrollbars */
-.view-pad,.ticket-body,.pgrid-wrap,.modal,.modal-body,.stk-list,.panel,.perm-wrap,.rl-rows{
+.view-pad,.ticket-body,.pgrid-wrap,.modal,.modal-body,.modal-layer,.stk-list,.panel,.perm-wrap,.rl-rows{
   scrollbar-width: thin;
   scrollbar-color: #B8B1A3 #F3EFE8;
 }
-.view-pad::-webkit-scrollbar,.ticket-body::-webkit-scrollbar,.pgrid-wrap::-webkit-scrollbar,.modal::-webkit-scrollbar,.modal-body::-webkit-scrollbar,.stk-list::-webkit-scrollbar,.panel::-webkit-scrollbar,.perm-wrap::-webkit-scrollbar,.rl-rows::-webkit-scrollbar{
+.view-pad{overflow-y:scroll !important; scrollbar-gutter:stable;}
+.ticket-body,.pgrid-wrap{overflow-y:scroll !important;}
+.view-pad::-webkit-scrollbar,.ticket-body::-webkit-scrollbar,.pgrid-wrap::-webkit-scrollbar,.modal::-webkit-scrollbar,.modal-body::-webkit-scrollbar,.modal-layer::-webkit-scrollbar,.stk-list::-webkit-scrollbar,.panel::-webkit-scrollbar,.perm-wrap::-webkit-scrollbar,.rl-rows::-webkit-scrollbar{
   width: 10px; height: 10px;
 }
-.view-pad::-webkit-scrollbar-track,.ticket-body::-webkit-scrollbar-track,.pgrid-wrap::-webkit-scrollbar-track,.modal::-webkit-scrollbar-track,.modal-body::-webkit-scrollbar-track,.stk-list::-webkit-scrollbar-track,.panel::-webkit-scrollbar-track,.perm-wrap::-webkit-scrollbar-track,.rl-rows::-webkit-scrollbar-track{
+.view-pad::-webkit-scrollbar-track,.ticket-body::-webkit-scrollbar-track,.pgrid-wrap::-webkit-scrollbar-track,.modal::-webkit-scrollbar-track,.modal-body::-webkit-scrollbar-track,.modal-layer::-webkit-scrollbar-track,.stk-list::-webkit-scrollbar-track,.panel::-webkit-scrollbar-track,.perm-wrap::-webkit-scrollbar-track,.rl-rows::-webkit-scrollbar-track{
   background: #F3EFE8; border-radius: 999px;
 }
-.view-pad::-webkit-scrollbar-thumb,.ticket-body::-webkit-scrollbar-thumb,.pgrid-wrap::-webkit-scrollbar-thumb,.modal::-webkit-scrollbar-thumb,.modal-body::-webkit-scrollbar-thumb,.stk-list::-webkit-scrollbar-thumb,.panel::-webkit-scrollbar-thumb,.perm-wrap::-webkit-scrollbar-thumb,.rl-rows::-webkit-scrollbar-thumb{
+.view-pad::-webkit-scrollbar-thumb,.ticket-body::-webkit-scrollbar-thumb,.pgrid-wrap::-webkit-scrollbar-thumb,.modal::-webkit-scrollbar-thumb,.modal-body::-webkit-scrollbar-thumb,.modal-layer::-webkit-scrollbar-thumb,.stk-list::-webkit-scrollbar-thumb,.panel::-webkit-scrollbar-thumb,.perm-wrap::-webkit-scrollbar-thumb,.rl-rows::-webkit-scrollbar-thumb{
   background: #B8B1A3; border-radius: 999px; border: 2px solid #F3EFE8;
 }
-.view-pad::-webkit-scrollbar-thumb:hover,.ticket-body::-webkit-scrollbar-thumb:hover,.pgrid-wrap::-webkit-scrollbar-thumb:hover,.modal::-webkit-scrollbar-thumb:hover,.modal-body::-webkit-scrollbar-thumb:hover,.stk-list::-webkit-scrollbar-thumb:hover,.panel::-webkit-scrollbar-thumb:hover,.perm-wrap::-webkit-scrollbar-thumb:hover,.rl-rows::-webkit-scrollbar-thumb:hover{
+.view-pad::-webkit-scrollbar-thumb:hover,.ticket-body::-webkit-scrollbar-thumb:hover,.pgrid-wrap::-webkit-scrollbar-thumb:hover,.modal::-webkit-scrollbar-thumb:hover,.modal-body::-webkit-scrollbar-thumb:hover,.modal-layer::-webkit-scrollbar-thumb:hover,.stk-list::-webkit-scrollbar-thumb:hover,.panel::-webkit-scrollbar-thumb:hover,.perm-wrap::-webkit-scrollbar-thumb:hover,.rl-rows::-webkit-scrollbar-thumb:hover{
   background: #8F8778;
 }
