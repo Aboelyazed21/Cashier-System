@@ -21,3 +21,19 @@ test('every service function the handlers call is exported', () => {
   const missing = [...called].filter((name) => typeof services[name] !== 'function');
   assert.deepStrictEqual(missing, [], 'handlers call service functions that are not exported: ' + missing.join(', '));
 });
+
+test('every action the renderer calls exists in the handler table', () => {
+  const APP = fs.readFileSync(path.join(ROOT, 'renderer', 'app.js'), 'utf8');
+  /* the handler table: every 'a.b': key in handlers.js */
+  const defined = new Set();
+  for (const m of HANDLERS.matchAll(/'([a-z_]+(?:\.[a-zA-Z_]+)+)'\s*:/g)) defined.add(m[1]);
+  assert.ok(defined.size > 30, 'the handler table was parsed (' + defined.size + ' actions found)');
+
+  /* every literal api('a.b', ...) call in the renderer */
+  const called = new Set();
+  for (const m of APP.matchAll(/\bapi\(\s*'([a-z_]+(?:\.[a-zA-Z_]+)+)'/g)) called.add(m[1]);
+  assert.ok(called.size > 30, 'the renderer was parsed (' + called.size + ' action calls found)');
+
+  const missing = [...called].filter((name) => !defined.has(name));
+  assert.deepStrictEqual(missing, [], 'the renderer calls actions that no handler defines: ' + missing.join(', '));
+});
