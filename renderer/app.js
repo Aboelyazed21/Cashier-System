@@ -927,6 +927,7 @@
             <option value="pending">تسوية معلقة</option>
           </select></label>
         <label class="fld" style="grid-column:1/-1"><span>تفاصيل إضافية (اختياري)</span><input class="input" id="retNote" placeholder="ملاحظة"></label>
+        <label class="fld" style="grid-column:1/-1"><span>كلمة سر المدير (للحالات الاستثنائية فقط)</span><input class="input" id="retMgrPass" type="password" placeholder="اتركها فارغة إذا غير مطلوبة"></label>
       </div>
       <div class="sum-row" style="margin-top:8px"><span>إجمالي المرتجع</span><b id="retTotal">0.00 ج.م</b></div>
       <div class="pay-err" id="retErr"></div>
@@ -1001,8 +1002,12 @@
       }
       const method = $('#retMethod').value;
       if ((method === 'credit' || method === 'apply_new') && !currentInv.customer_id) { $('#retErr').textContent = 'هذا النوع من الاسترداد يحتاج عميل مرتبط بالفاتورة'; return; }
+      const total = calc();
+      const summary = 'تأكيد مرتجع المبيعات؟\nالفاتورة: ' + currentInv.number + '\nعدد الأصناف: ' + lines.length + '\nالإجمالي: ' + money(total) + ' ج.م\nطريقة الاسترداد: ' + ({cash:'نقدًا',credit:'رصيد عميل',apply_new:'تطبيق على فاتورة جديدة',pending:'تسوية معلقة'}[method]||method);
+      if (!confirm(summary)) return;
       btn.dataset.busy = '1'; btn.disabled = true;
-      const r = await api('returns.sale.create', { invoice_id: currentInv.id, lines, refund_method: method, reason });
+      const manager_password = ($('#retMgrPass') && $('#retMgrPass').value) || '';
+      const r = await api('returns.sale.create', { invoice_id: currentInv.id, lines, refund_method: method, reason, manager_password });
       if (!r.ok) { delete btn.dataset.busy; btn.disabled = false; $('#retErr').textContent = r.error; return; }
       closeModal(); await reloadData(); if (state.view === 'returns') renderReturns(); toast('تم تسجيل مرتجع المبيعات ' + (r.number || ''));
     };
