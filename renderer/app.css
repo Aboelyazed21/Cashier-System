@@ -835,9 +835,6 @@ select.input{appearance:none;background-image:linear-gradient(45deg,transparent 
 .rail-nav::-webkit-scrollbar{display:none}
 .rail-btn{height:40px}
 .rail-btn .rail-lbl{font-size:9.5px;line-height:1.1}
-.price-level{display:flex;gap:4px;padding:8px 14px 0;flex-shrink:0}
-.price-level button{flex:1;height:26px;border:1px solid var(--line);background:var(--paper);color:var(--muted);border-radius:7px;font:inherit;font-size:11px;cursor:pointer}
-.price-level button.is-active{background:var(--accent-soft);border-color:#BBD9CF;color:#0B5A49;font-weight:600}
 .mhead{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
 .mhead h2{font-size:19px;font-weight:700;letter-spacing:-.3px}
 .mhead p{font-size:12.5px;color:var(--muted);margin-top:2px}
