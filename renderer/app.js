@@ -486,10 +486,12 @@
   /* A thermal printer in text mode substitutes "?" for every Arabic character, because its code page
      has no Arabic glyphs. So the receipt is printed as a bitmap at the printer's own dot width: the
      printer then receives pixels and cannot mangle the script. */
-  const printImageRaster = (dataUrl, dots) => {
+  const printImageRaster = (dataUrl, dots, imgW, imgH) => {
+    /* the exact image the printer is handed, kept so a check can read it back after the print */
+    window.__lastPrintRaster = dataUrl;
     let host = document.getElementById('printRaster');
     if (!host) { host = document.createElement('div'); host.id = 'printRaster'; document.body.appendChild(host); }
-    host.innerHTML = '<img alt="" src="' + dataUrl + '">';
+    host.innerHTML = '<img alt=""' + (imgW ? ' width="' + imgW + '" height="' + imgH + '"' : '') + ' src="' + dataUrl + '">';
     let page = document.getElementById('rcRasterPage');
     if (!page) { page = document.createElement('style'); page.id = 'rcRasterPage'; document.head.appendChild(page); }
     page.textContent = '@page{size:' + (dots > 480 ? '80mm' : '58mm') + ' auto;margin:0}';
@@ -504,47 +506,77 @@
   };
 
   /* The shift report and the reports centre follow their filters, so what must come out is exactly
-     what is on screen: the window captures that region and the image is printed through the same
-     bitmap path the receipts use. Text never reaches the printer, so Arabic cannot be substituted. */
+     what is on screen. A text print path is not an option: the shop's thermal printer has no Arabic
+     code page, so every Arabic character it receives as text prints as "?". The document is therefore
+     drawn onto a canvas here in the renderer, from its own markup and its own stylesheet, and that one
+     image is printed through the same bitmap path the receipts use. Nothing here needs the desktop
+     shell, so the browser build and the shell produce the same page. */
+  const documentCss = () => {
+    let css = '';
+    Array.from(document.styleSheets).forEach((sheet) => {
+      let rules = null;
+      try { rules = sheet.cssRules; } catch (e) { return; } /* a sheet from another origin cannot be read */
+      Array.from(rules || []).forEach((rule) => { css += rule.cssText + '\n'; });
+    });
+    return css;
+  };
+
+  /* a phone browser will not allocate a canvas much bigger than this, and 2x is already print-sharp */
+  const RENDER_PIXEL_BUDGET = 40e6;
+
+  const rasterizeNode = async (node) => {
+    const rect = node.getBoundingClientRect();
+    const width = Math.max(1, Math.ceil(rect.width));
+    const height = Math.max(1, Math.ceil(Math.max(node.scrollHeight, rect.height)));
+    const scale = Math.min(2, Math.max(1, Math.sqrt(RENDER_PIXEL_BUDGET / (width * height))));
+    /* the drawing keeps the window's own width, so the responsive rules resolve exactly as they do on
+       screen (a narrow drawing viewport would collapse the columns), and the document is placed where
+       it sits on screen, then cut out of the drawing */
+    const viewportW = Math.max(width, Math.min(4096, Math.round(window.innerWidth)));
+    const left = Math.max(0, Math.min(Math.round(rect.left), viewportW - width));
+    const clone = node.cloneNode(true);
+    clone.removeAttribute('id');
+    const markup = new XMLSerializer().serializeToString(clone);
+    const css = documentCss().replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    /* the viewBox keeps the layout at window width (so the responsive rules resolve as on screen) while
+       the drawing itself comes out at the scale the printer needs */
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + Math.round(viewportW * scale) + '" height="' + Math.round(height * scale) + '" viewBox="0 0 ' + viewportW + ' ' + height + '">'
+      + '<foreignObject x="0" y="0" width="' + viewportW + '" height="' + height + '">'
+      + '<div xmlns="http://www.w3.org/1999/xhtml" style="position:relative;direction:ltr;width:' + viewportW + 'px;height:' + height + 'px;overflow:hidden;background:#fff">'
+      + '<style>' + css + '</style>'
+      + '<div style="position:absolute;top:0;left:' + left + 'px;width:' + width + 'px;direction:rtl">' + markup + '</div>'
+      + '</div></foreignObject></svg>';
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('the document could not be drawn'));
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, Math.round(left * scale), 0, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+    return { canvas, width, height, scale };
+  };
+
   const printRegionRaster = async (el) => {
     const target = typeof el === 'string' ? $(el) : el;
-    if (!target) { window.print(); return { ok: false, error: 'nothing to print' }; }
+    if (!target) return { ok: false, error: 'nothing to print' };
     const dots = Number(state.settings.receipt_width_dots || 0) || 576;
-    const bridge = window.api && window.api.capturePrintArea;
-    if (!bridge) { window.print(); return { ok: false, error: 'no capture in this build' }; }
-    /* the document is printed in full, not just the part that happens to be visible: the scroller it
-       lives in is walked from top to bottom and the slices are stitched into one image */
-    const scroller = target.closest('.modal-body') || target.closest('.view-pad') || target;
-    const box = scroller.getBoundingClientRect();
-    const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-    const startScroll = scroller.scrollTop;
-    const slices = [];
-    let offset = 0;
-    for (let guard = 0; guard < 60; guard++) {
-      scroller.scrollTop = Math.min(offset, maxScroll);
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const res = await bridge({ x: box.left, y: box.top, width: box.width, height: box.height });
-      if (!res || !res.ok) { scroller.scrollTop = startScroll; window.print(); return res || { ok: false }; }
-      slices.push({ dataUrl: res.dataUrl, top: scroller.scrollTop, w: res.width, h: res.height });
-      if (scroller.scrollTop >= maxScroll) break;
-      offset = scroller.scrollTop + scroller.clientHeight;
+    try {
+      const { canvas, width, height } = await rasterizeNode(target);
+      const dataUrl = canvas.toDataURL('image/png');
+      window.__lastPrintRaster = dataUrl;
+      printImageRaster(dataUrl, dots);
+      return { ok: true, width: canvas.width, height: canvas.height, cssWidth: width, cssHeight: height, dataUrl };
+    } catch (e) {
+      /* never leave him with no print at all: the browser's own print of the page is the last resort */
+      window.print();
+      return { ok: false, error: e && e.message ? e.message : String(e) };
     }
-    scroller.scrollTop = startScroll;
-    const totalH = Math.max(1, Math.round(slices[slices.length - 1].top * (slices[0].h / Math.max(1, scroller.clientHeight)) + slices[0].h));
-    const canvas = document.createElement('canvas');
-    canvas.width = slices[0].w;
-    canvas.height = totalH;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    await Promise.all(slices.map((sl) => new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => { ctx.drawImage(img, 0, Math.round(sl.top * (sl.h / Math.max(1, scroller.clientHeight)))); resolve(); };
-      img.onerror = () => resolve();
-      img.src = sl.dataUrl;
-    })));
-    printImageRaster(canvas.toDataURL('image/png'), dots);
-    return { ok: true, width: canvas.width, height: canvas.height, slices: slices.length };
   };
 
   /* exposed so a rendered check can drive the print path without a printer */
@@ -555,20 +587,7 @@
     if (!RI) { window.print(); return; }
     const dots = Number(state.settings.receipt_width_dots || 0) || RI.WIDTHS[80];
     const { canvas, width, height } = RI.renderReceipt(model, { width: dots });
-    let host = document.getElementById('printRaster');
-    if (!host) { host = document.createElement('div'); host.id = 'printRaster'; document.body.appendChild(host); }
-    host.innerHTML = '<img alt="" width="' + width + '" height="' + height + '" src="' + canvas.toDataURL('image/png') + '">';
-    let page = document.getElementById('rcRasterPage');
-    if (!page) { page = document.createElement('style'); page.id = 'rcRasterPage'; document.head.appendChild(page); }
-    page.textContent = '@page{size:' + (width > 480 ? '80mm' : '58mm') + ' auto;margin:0}';
-    document.body.classList.add('print-raster');
-    const done = () => {
-      document.body.classList.remove('print-raster');
-      window.removeEventListener('afterprint', done);
-      setTimeout(() => { if (host) host.innerHTML = ''; }, 500);
-    };
-    window.addEventListener('afterprint', done);
-    setTimeout(() => { window.print(); setTimeout(done, 1200); }, 60);
+    printImageRaster(canvas.toDataURL('image/png'), width, width, height);
     return { width, height };
   };
   const printReceiptRaster = (inv) => {

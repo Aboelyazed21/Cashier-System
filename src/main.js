@@ -41,19 +41,9 @@ app.whenReady().then(() => {
   ipcMain.handle('api', async (event, { channel, payload }) => dispatch(channel, payload));
 
   /* A text-mode thermal printer has no Arabic glyphs, so any document printed as text comes out as
-     "?"s. Receipts are drawn as bitmaps by the renderer; for the documents that follow their filters
-     (the shift report, the reports centre) the honest source is what is on screen, so the window
-     captures that region and the renderer prints the image. */
-  ipcMain.handle('print:capture', async (event, rect) => {
-    const target = BrowserWindow.fromWebContents(event.sender) || win;
-    if (!target) return { ok: false, error: 'no window' };
-    const r = rect && rect.width > 0 && rect.height > 0
-      ? { x: Math.max(0, Math.round(rect.x)), y: Math.max(0, Math.round(rect.y)), width: Math.round(rect.width), height: Math.round(rect.height) }
-      : undefined;
-    const image = await target.webContents.capturePage(r);
-    if (!image || image.isEmpty()) return { ok: false, error: 'capture came back empty' };
-    return { ok: true, dataUrl: image.toDataURL(), width: image.getSize().width, height: image.getSize().height };
-  });
+     "?"s. Every printed document, receipts included, is drawn to a canvas in the renderer and printed
+     as that one image, so this shell needs no capture hook of its own: the browser build prints the
+     same page through the same code. */
 
   ipcMain.handle('print:receipt', async () => {
     const w = BrowserWindow.fromWebContents(ipcMain.webContents ? undefined : undefined);
