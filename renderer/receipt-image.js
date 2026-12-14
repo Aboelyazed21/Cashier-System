@@ -63,6 +63,38 @@
     };
   }
 
+  /* The customer collection receipt (إيصال تحصيل) on the same paper. Its rows are label/value pairs,
+     not sale lines, so it fills the same model shape with `title` and no items. */
+  function buildCollectModel(payment, balanceCents, settings, brandLines) {
+    const shop = settings || {};
+    const brand = brandLines || ['CORTX للبرمجيات', '01067815669'];
+    const p = payment || {};
+    const methodLabel = p.method === 'cash' ? 'نقدي' : p.method === 'card' ? 'كارت' : p.method === 'wallet' ? 'محفظة' : String(p.method || '');
+    const meta = [
+      { label: 'رقم الإيصال', value: String(p.number || '') },
+      { label: 'التاريخ', value: stamp(p.created_at) },
+      { label: 'العميل', value: String(p.customer_name || '') },
+      { label: 'طريقة الدفع', value: methodLabel },
+      { label: 'الكاشير', value: String(p.user_name || '') },
+    ];
+    if (p.note) meta.push({ label: 'ملاحظة', value: String(p.note) });
+    return {
+      shop: {
+        name: String(shop.store_name || ''),
+        address: String(shop.store_address || ''),
+        phone: String(shop.store_phone || ''),
+      },
+      title: 'إيصال تحصيل',
+      meta,
+      items: [],
+      totals: [],
+      grand: { label: 'المبلغ المحصل', value: money(p.amount_cents) + ' ج.م' },
+      pay: { label: 'المتبقي على العميل', value: money(balanceCents) + ' ج.م' },
+      foot: 'شكرًا لتعاملكم معانا',
+      brand: [String(brand[0] || ''), String(brand[1] || '')],
+    };
+  }
+
   /* Draw the model at exactly `width` dots. Every measurement is a fraction of the width, so 384 and
      576 produce the same receipt at different resolution rather than two different layouts. */
   function renderReceipt(model, opts) {
@@ -124,6 +156,7 @@
     if (model.shop.name) center(model.shop.name, 21, 700, 3);
     if (model.shop.address) wrapped(model.shop.address, 13, 400, 'center', 0);
     /* the phone number is Latin digits: draw it left-to-right so the groups keep their order */
+    if (model.title) center(model.title, 15, 700, 6);
     if (model.shop.phone) push((c) => {
       c.font = font(13, 400);
       c.textAlign = 'center';
@@ -134,11 +167,13 @@
     rule(6);
     for (const m of model.meta) row(m.label, m.value, 13, 400, 1);
     rule(6);
-    for (const it of model.items) {
-      wrapped(it.name, 14, 600, 'right', 0);
-      row(it.sub, it.amount, 12.5, 400, 2);
+    if (model.items.length) {
+      for (const it of model.items) {
+        wrapped(it.name, 14, 600, 'right', 0);
+        row(it.sub, it.amount, 12.5, 400, 2);
+      }
+      rule(6);
     }
-    rule(6);
     for (const t of model.totals) row(t.label, t.value, 13, 400, 1);
     row(model.grand.label, model.grand.value, 17, 700, 3);
     row(model.pay.label, model.pay.value, 12.5, 400, 8);
@@ -173,7 +208,7 @@
     return { canvas, width: W, height };
   }
 
-  const api = { buildReceiptModel, renderReceipt, WIDTHS, money, stamp };
+  const api = { buildReceiptModel, buildCollectModel, renderReceipt, WIDTHS, money, stamp };
   root.ReceiptImage = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

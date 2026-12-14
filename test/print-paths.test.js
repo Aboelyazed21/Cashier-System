@@ -21,10 +21,12 @@ const PRINT_PATHS = [
   /* the sales receipt now prints as a bitmap at the printer's dot width, because a text-mode thermal
      printer turns every Arabic character into "?" (its code page has no Arabic). Reviewed when that
      landed: the fallback when the bitmap module is missing, and the print of the bitmap itself. */
-  { where: 'if (!RI) { window.print(); return; }', document: 'sales receipt (fallback when the bitmap module is missing)', brand: true },
-  { where: 'setTimeout(() => { window.print(); setTimeout(done, 1200); }, 60);', document: 'sales receipt as a bitmap', brand: true },
+  /* each printer function falls back to the plain print path if the bitmap module is missing */
+  { where: 'const printModelRaster = (model) => {', document: 'receipts: the bitmap printer itself', brand: true },
+  { where: 'const printReceiptRaster = (inv) => {', document: 'sales receipt (fallback when the bitmap module is missing)', brand: true },
+  { where: 'const printCollectRaster = (payment, balanceCents) => {', document: 'collection receipt (fallback when the bitmap module is missing)', brand: true },
+  { where: 'setTimeout(() => { window.print(); setTimeout(done, 1200); }, 60);', document: 'both receipts print as a bitmap', brand: true },
   { where: "t.id === 'printBtn'", document: 'sales receipt screen button', brand: true },
-  { where: 'id="printModalBtn">طباعة الإيصال', document: 'customer collection receipt', brand: true },
   { where: 'id="printModalBtn">طباعة</button>', document: 'shift report', brand: false },
   { where: "$('#repPrint').onclick", document: 'reports centre', brand: false },
 ];

@@ -486,11 +486,10 @@
   /* A thermal printer in text mode substitutes "?" for every Arabic character, because its code page
      has no Arabic glyphs. So the receipt is printed as a bitmap at the printer's own dot width: the
      printer then receives pixels and cannot mangle the script. */
-  const printReceiptRaster = (inv) => {
+  const printModelRaster = (model) => {
     const RI = window.ReceiptImage;
     if (!RI) { window.print(); return; }
     const dots = Number(state.settings.receipt_width_dots || 0) || RI.WIDTHS[80];
-    const model = RI.buildReceiptModel(inv, state.settings, BRAND_LINES);
     const { canvas, width, height } = RI.renderReceipt(model, { width: dots });
     let host = document.getElementById('printRaster');
     if (!host) { host = document.createElement('div'); host.id = 'printRaster'; document.body.appendChild(host); }
@@ -507,6 +506,16 @@
     window.addEventListener('afterprint', done);
     setTimeout(() => { window.print(); setTimeout(done, 1200); }, 60);
     return { width, height };
+  };
+  const printReceiptRaster = (inv) => {
+    const RI = window.ReceiptImage;
+    if (!RI) { window.print(); return; }
+    return printModelRaster(RI.buildReceiptModel(inv, state.settings, BRAND_LINES));
+  };
+  const printCollectRaster = (payment, balanceCents) => {
+    const RI = window.ReceiptImage;
+    if (!RI) { window.print(); return; }
+    return printModelRaster(RI.buildCollectModel(payment, balanceCents, state.settings, BRAND_LINES));
   };
 
   /* ---------- dashboard ---------- */
@@ -1727,7 +1736,7 @@
           ${receiptBrand('collectBrand')}
         </div>
         <div class="modal-actions"><button class="ghost-btn" data-close>إغلاق</button><button class="pay-btn" id="printModalBtn">طباعة الإيصال</button></div>`);
-    const pb=$('#printModalBtn'); if(pb) pb.onclick=()=>{ document.body.classList.add('print-modal'); window.print(); setTimeout(()=>document.body.classList.remove('print-modal'),300); };
+    const pb=$('#printModalBtn'); if(pb) pb.onclick=()=>{ printCollectRaster(p, r.balance_cents); };
       reloadData().then(() => { if (state.view === 'customers') renderCustomers(); });
     };
   };

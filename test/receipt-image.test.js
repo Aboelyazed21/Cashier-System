@@ -59,3 +59,31 @@ test('a receipt with no shop settings still builds instead of throwing', () => {
   assert.deepStrictEqual(m.items, []);
   assert.strictEqual(m.pay.value, '—');
 });
+
+/* ---- the customer collection receipt (إيصال تحصيل) goes through the same bitmap path ---- */
+const PAY = {
+  number: 'PAY-00021', created_at: '2026-12-14T21:40:00.000Z', customer_name: 'ورشة الحاج سيد',
+  amount_cents: 25000, method: 'cash', user_name: 'حماده', note: 'دفعة تحت الحساب',
+};
+
+test('the collection receipt keeps its content and its CORTX footer', () => {
+  const m = RI.buildCollectModel(PAY, 332000, SETTINGS, BRAND);
+  assert.strictEqual(m.title, 'إيصال تحصيل');
+  const labels = m.meta.map((x) => x.label);
+  assert.deepStrictEqual(labels, ['رقم الإيصال', 'التاريخ', 'العميل', 'طريقة الدفع', 'الكاشير', 'ملاحظة']);
+  assert.strictEqual(m.meta[0].value, 'PAY-00021');
+  assert.strictEqual(m.meta[2].value, 'ورشة الحاج سيد');
+  assert.strictEqual(m.meta[3].value, 'نقدي');
+  assert.strictEqual(m.grand.label, 'المبلغ المحصل');
+  assert.strictEqual(m.grand.value, '250.00 ج.م');
+  assert.strictEqual(m.pay.label, 'المتبقي على العميل');
+  assert.strictEqual(m.pay.value, '3,320.00 ج.م');
+  assert.deepStrictEqual(m.brand, BRAND, 'the CORTX lines close the collection receipt too');
+  assert.deepStrictEqual(m.items, [], 'a collection has no sale lines');
+});
+
+test('a wallet collection says محفظة and an empty note is left out', () => {
+  const m = RI.buildCollectModel({ ...PAY, method: 'wallet', note: '' }, 0, SETTINGS, BRAND);
+  assert.strictEqual(m.meta.find((x) => x.label === 'طريقة الدفع').value, 'محفظة');
+  assert.ok(!m.meta.some((x) => x.label === 'ملاحظة'));
+});
