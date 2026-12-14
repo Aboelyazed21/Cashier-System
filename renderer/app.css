@@ -1128,12 +1128,12 @@ html,body{height:100%}
 img,svg{max-width:100%}
 
 /* dialogs: fixed header + actions, scrolling middle, never taller than the window */
-.modal-layer{padding:16px;overflow:hidden}
-.modal{display:flex;flex-direction:column;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow:hidden;width:min(460px,100%)}
+.modal-layer{padding:16px;overflow-y:auto;overflow-x:hidden;align-items:flex-start}
+.modal{display:flex;flex-direction:column;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow-y:auto;overflow-x:hidden;width:min(460px,100%);margin:auto}
 .modal.modal-wide{width:min(760px,100%)}
 .modal-head{flex:none}
 .modal-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 4px 4px;margin:0 -4px}
-.modal-actions{flex:none;margin-top:0!important;padding-top:12px;border-top:1px solid var(--line-2);background:#fff;flex-wrap:wrap}
+.modal-actions{flex:none;margin-top:0!important;padding-top:12px;border-top:1px solid var(--line-2);background:#fff;flex-wrap:wrap;position:sticky;bottom:0}
 .modal-actions .primary-btn,.modal-actions .pay-btn{min-height:44px}
 
 /* tables scroll sideways instead of squashing */

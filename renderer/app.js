@@ -827,6 +827,8 @@
         api('customers.list'), api('held.list'), api('settings.get'),
         state.user && state.user.role === 'admin' ? api('suppliers.list') : Promise.resolve([]),
       ]);
+      const bad = [products,cats,units,customers,held,settings].find((x)=>x && x.ok===false && x.error);
+      if (bad) toast(bad.error, true);
       state.products = Array.isArray(products) ? products : (products && Array.isArray(products.products) ? products.products : []);
       state.cats = Array.isArray(cats) ? cats : (cats && Array.isArray(cats.categories) ? cats.categories : []);
       state.units = Array.isArray(units) ? units : (units && Array.isArray(units.units) ? units.units : []);
@@ -852,7 +854,10 @@
     const due = sups.reduce((t, s) => t + s.balance_cents, 0);
     $('#purPad').innerHTML = `
       <div class="mhead"><div><p>${list.length} فاتورة شراء — متوسط التكلفة المرجح بيتحدّث مع كل فاتورة</p></div>
-        <div class="mhead-acts"><button class="ghost-btn" id="newPurchase">+ فاتورة مشتريات</button></div></div>
+        <div class="mhead-acts">
+          ${window.webExcel ? '<button class="ghost-btn" id="purTemplate">نموذج Excel</button><button class="ghost-btn" id="purImport">استيراد Excel</button><input type="file" id="purFile" accept=".xlsx,.xls,.csv" hidden>' : ''}
+          <button class="ghost-btn" id="newPurchase">+ فاتورة مشتريات</button>
+        </div></div>
       <div class="stat-row">
         <div class="stat"><div class="stat-label">إجمالي المشتريات</div><div class="stat-val">${money(total)} <small>ج.م</small></div><div class="stat-sub">كل الفواتير</div></div>
         <div class="stat"><div class="stat-label">مدفوع نقدًا</div><div class="stat-val">${money(list.reduce((t, p) => t + p.paid_cents, 0))} <small>ج.م</small></div><div class="stat-sub">خارج من الخزينة</div></div>
@@ -1399,6 +1404,102 @@
   /* ---------- Excel (web build) ---------- */
   const EXCEL_COLS = ['SKU', 'الباركود', 'الاسم', 'التصنيف', 'التصنيف الفرعي', 'الوحدة', 'العلامة التجارية', 'سعر الشراء', 'سعر القطاعي', 'الحد الأدنى', 'مكان التخزين', 'الكمية الافتتاحية', 'تكلفة الوحدة'];
   const stamp = () => new Date().toISOString().slice(0, 10);
+  /* ---------- purchase excel import (FR-PUR-002) ---------- */
+  const purExcelTemplate = async () => {
+    if (!window.webExcel) return toast('ميزة Excel غير متاحة', true);
+    await window.webExcel.download('نموذج-استيراد-فواتير-المشتريات.xlsx', [
+      { supplier_name: 'مورد المثال', supplier_phone: '01000000000', product_sku: 'SKU-001', product_barcode: '', product_name: 'مسمار 10 سم', qty: 5, unit_cost: 12.5, paid: 62.5, payment_method: 'cash', note: 'فاتورة استيراد', date: '2026-12-14' }
+    ]);
+    toast('تم تنزيل نموذج فواتير المشتريات');
+  };
+
+  const purImportCommit = async (groups) => {
+    let okCount = 0; let fail = 0; let lastErr = '';
+    for (const g of groups) {
+      const r = await api('purchases.create', g.payload);
+      if (r && r.ok) okCount++; else { fail++; lastErr = (r && r.error) || 'فشل حفظ فاتورة'; }
+    }
+    closeModal();
+    await reloadData();
+    renderPurchases();
+    if (fail) toast('تم إنشاء ' + okCount + ' فاتورة، وفشل ' + fail + (lastErr ? (' — ' + lastErr) : ''), true);
+    else toast('تم استيراد فواتير المشتريات بنجاح (' + okCount + ')');
+  };
+
+  const purExcelImportFile = async (file) => {
+    try {
+      if (!window.webExcel) return toast('ميزة Excel غير متاحة', true);
+      const rows = await window.webExcel.readFile(file);
+      if (!rows.length) return toast('الملف فاضي', true);
+      const sups = await api('suppliers.list');
+      const supList = Array.isArray(sups) ? sups : [];
+      const bySku = new Map(); const byBarcode = new Map(); const byName = new Map();
+      state.products.forEach((p) => {
+        if (p.sku) bySku.set(String(p.sku).trim().toLowerCase(), p);
+        if (p.barcode) byBarcode.set(String(p.barcode).trim(), p);
+        if (p.custom_barcode) byBarcode.set(String(p.custom_barcode).trim(), p);
+        if (p.name) byName.set(String(p.name).trim().toLowerCase(), p);
+      });
+      const supByName = new Map(); const supByPhone = new Map();
+      supList.forEach((sp) => { if (sp.name) supByName.set(String(sp.name).trim().toLowerCase(), sp); if (sp.phone) supByPhone.set(String(sp.phone).trim(), sp); });
+      const errors = []; const prepared = [];
+      rows.forEach((row, i) => {
+        const lineNo = i + 2;
+        const supplierName = String(row.supplier_name || row['المورد'] || '').trim();
+        const supplierPhone = String(row.supplier_phone || row['هاتف المورد'] || '').trim();
+        const sku = String(row.product_sku || row.sku || row['SKU'] || row['كود المنتج'] || '').trim();
+        const barcode = String(row.product_barcode || row.barcode || row['باركود'] || '').trim();
+        const pname = String(row.product_name || row.name || row['المنتج'] || '').trim();
+        const qty = Number(row.qty || row.quantity || row['الكمية'] || 0);
+        const unitCost = Number(row.unit_cost || row.cost || row['سعر الشراء'] || row['التكلفة'] || 0);
+        const paid = Number(row.paid || row['المدفوع'] || 0);
+        const method = String(row.payment_method || row.method || row['طريقة الدفع'] || 'cash').trim().toLowerCase();
+        const note = String(row.note || row['ملاحظة'] || 'استيراد Excel').trim();
+        const date = String(row.date || row['التاريخ'] || '').trim();
+        const supplier = (supplierPhone && supByPhone.get(supplierPhone)) || (supplierName && supByName.get(supplierName.toLowerCase())) || null;
+        const product = (sku && bySku.get(sku.toLowerCase())) || (barcode && byBarcode.get(barcode)) || (pname && byName.get(pname.toLowerCase())) || null;
+        const qtyMilli = Math.round(qty * 1000);
+        const unitCostCents = Math.round(unitCost * 100);
+        const paidCents = Math.round(paid * 100);
+        const rowErrors = [];
+        if (!supplier) rowErrors.push('المورد غير موجود');
+        if (!product) rowErrors.push('المنتج غير موجود (SKU/باركود/اسم)');
+        if (!(qtyMilli > 0)) rowErrors.push('الكمية غير صحيحة');
+        if (!(unitCostCents >= 0)) rowErrors.push('سعر الشراء غير صحيح');
+        if (!['cash','credit','partial','card','wallet','transfer'].includes(method)) rowErrors.push('طريقة الدفع غير صحيحة');
+        if (rowErrors.length) errors.push('صف ' + lineNo + ': ' + rowErrors.join('، '));
+        prepared.push({ lineNo, supplier, product, qtyMilli, unitCostCents, paidCents, method: ['cash','credit','partial'].includes(method) ? method : 'cash', note, date, rowErrors });
+      });
+      const valid = prepared.filter((r) => !r.rowErrors.length);
+      const groupsMap = new Map();
+      valid.forEach((r) => {
+        const key = [r.supplier.id, r.date || '', r.note || '', r.method].join('|');
+        if (!groupsMap.has(key)) groupsMap.set(key, { supplier: r.supplier, date: r.date, note: r.note, method: r.method, lines: [], paidCents: 0 });
+        const g = groupsMap.get(key);
+        g.lines.push({ product_id: r.product.id, name: r.product.name, qty_milli: r.qtyMilli, unit_cost_cents: r.unitCostCents });
+        g.paidCents += r.paidCents;
+      });
+      const groups = Array.from(groupsMap.values()).map((g) => {
+        const total = g.lines.reduce((t,l)=>t + Math.round(l.unit_cost_cents*l.qty_milli/1000),0);
+        let paid_cents = g.paidCents;
+        if (g.method === 'cash') paid_cents = total;
+        if (g.method === 'credit') paid_cents = 0;
+        if (g.method === 'partial') paid_cents = Math.min(total, Math.max(0, paid_cents));
+        return { ...g, payload: { supplier_id: g.supplier.id, date: g.date || undefined, note: g.note || 'استيراد Excel', method: g.method, paid_cents, lines: g.lines } , total };
+      });
+      const errHtml = errors.length ? '<div class="danger-box" style="margin-top:10px"><b>أخطاء ('+errors.length+')</b><div style="margin-top:6px;max-height:140px;overflow:auto;font-size:12px">'+errors.slice(0,30).map(esc).join('<br>')+(errors.length>30?'<br>...':'')+'</div></div>' : '<div class="ok-box" style="margin-top:10px">لا توجد أخطاء في الصفوف الصالحة.</div>';
+      openModal('<div class="modal-head"><div><h3>استيراد فواتير المشتريات</h3><p>'+esc(file.name)+' — صفوف صالحة: '+valid.length+' / '+rows.length+'</p></div><button class="icon-btn" data-close>×</button></div>' +
+        '<div class="hint-box">سيتم إنشاء فواتير شراء فعلية (تحديث مخزون + متوسط تكلفة + قيد مالي) للصفوف الصالحة فقط.</div>' +
+        errHtml +
+        '<div class="panel" style="margin-top:10px"><div class="rtable-head" style="grid-template-columns:1.4fr .8fr .8fr .8fr"><span>المورد</span><span>عدد الأصناف</span><span>الإجمالي</span><span>الدفع</span></div>' +
+          groups.map((g)=>'<div class="rtable-row" style="grid-template-columns:1.4fr .8fr .8fr .8fr"><span class="strong">'+esc(g.supplier.name)+'</span><span class="n">'+g.lines.length+'</span><span class="n">'+money(g.total)+'</span><span>'+esc(g.method)+'</span></div>').join('') + (groups.length ? '' : '<div class="empty-note">لا توجد صفوف صالحة للاستيراد</div>') +
+        '</div>' +
+        '<div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="purImportGo" '+(groups.length?'':'disabled')+'>تنفيذ الاستيراد ('+groups.length+' فاتورة)</button></div>', 'modal-wide');
+      const go = $('#purImportGo');
+      if (go) go.onclick = async () => { go.disabled = true; go.textContent = 'جاري الاستيراد...'; await purImportCommit(groups); };
+    } catch (e) { toast(e.message || 'فشل قراءة الملف', true); }
+  };
+
   const excelTemplate = async () => {
     const units = await api('units.list'); const cats = await api('categories.list');
     const ex = [
@@ -1518,7 +1619,7 @@
 
   /* ---------- bind ---------- */
   const bind = () => {
-    document.addEventListener('change', (e) => { if (e.target && e.target.id === 'prodFile' && e.target.files[0]) excelImportFile(e.target.files[0]); });
+    document.addEventListener('change', (e) => { if (e.target && e.target.id === 'prodFile' && e.target.files[0]) excelImportFile(e.target.files[0]); if (e.target && e.target.id === 'purFile' && e.target.files[0]) purExcelImportFile(e.target.files[0]); });
     $('#railNav').addEventListener('click', (e) => { const b = e.target.closest('.rail-btn'); if (b) setView(b.dataset.view); });
     const doLogout = async () => {
       if (state.cart.length && !confirm('فيه فاتورة مفتوحة، لو خرجت هتتفرغ. نخرج؟')) return;
@@ -1702,6 +1803,8 @@
       if (t.id === 'prodTemplate') { excelTemplate(); return; }
       if (t.id === 'prodExport') { excelExportProducts(); return; }
       if (t.id === 'prodImport') { $('#prodFile').value = ''; $('#prodFile').click(); return; }
+      if (t.id === 'purTemplate') { purExcelTemplate(); return; }
+      if (t.id === 'purImport') { $('#purFile').value = ''; $('#purFile').click(); return; }
       if (t.id === 'custExport') { excelExportCustomers(); return; }
       if (t.id === 'invExport') { excelExportInvoices(); return; }
       if (t.id === 'newStocktake') { stocktakeForm(); return; }
