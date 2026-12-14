@@ -335,6 +335,12 @@ h1,h2,h3,p{margin:0}
 }
 .sum-total b{display:flex;align-items:baseline;gap:4px;font-size:24px;font-weight:700;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
 .sum-total small{font-size:11.5px;font-weight:500;color:var(--muted)}
+.totals{display:flex;flex-direction:column;gap:2px}
+.tot-row{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;color:var(--muted);padding:3px 0}
+.tot-row b{font-weight:600;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.tot-grand{display:flex;align-items:flex-end;justify-content:space-between;margin-top:8px;padding-top:12px;border-top:1px dashed #DDD6C7;font-size:13.5px;font-weight:600}
+.tot-grand b{display:flex;align-items:baseline;gap:4px;font-size:24px;font-weight:700;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.tot-grand small{font-size:11.5px;font-weight:500;color:var(--muted)}
 .pay-btn{
   width:100%;height:52px;margin-top:14px;
   border-radius:13px;
@@ -351,8 +357,9 @@ h1,h2,h3,p{margin:0}
   background:#EDE8DE;color:#A9A292;box-shadow:none;cursor:not-allowed;
 }
 .pay-btn span:last-child{font-variant-numeric:tabular-nums;font-size:15px}
-.ticket-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
-.ticket-actions #payBtn{grid-column:1/-1}
+.ticket-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.ticket-actions .ghost-btn{height:42px;font-size:12px;padding:0 8px;white-space:nowrap}
+.ticket-actions #payBtn{grid-column:1/-1;margin-top:2px;height:48px;justify-content:center;font-size:15px}
 .ghost-btn{
   height:40px;border-radius:11px;
   border:1px solid var(--line);
