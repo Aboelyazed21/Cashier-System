@@ -181,6 +181,29 @@
     receipt: ['الفاتورة', 'نسخة للطباعة'],
   };
 
+  /* The view keeps its head fixed and the table head sticks right under it. Every view uses the same
+     pad, so one measurement here covers all of them, including any screen added later. */
+  /* One fixed head per view. The title row, the toolbar and the filter row are moved into a single
+     sticky block, so nothing can show through between them and the table head below sticks flush
+     against it. Written against the classes the views already use, so a new screen inherits it. */
+  const HEAD_SELECTORS = ['.mhead', '.rep-tabs', '.rep-bar', '.head-row', '.toolbar-row', '.view-tools'];
+  const syncSticky = () => {
+    const pad = document.querySelector('.view.is-active > .view-pad');
+    if (!pad) return;
+    let head = pad.querySelector(':scope > .view-head');
+    if (!head) {
+      const heads = Array.from(pad.children).filter((el) => HEAD_SELECTORS.some((sel) => el.matches && el.matches(sel)));
+      if (!heads.length) { pad.style.setProperty('--vh-sticky', '0px'); return; }
+      head = document.createElement('div');
+      head.className = 'view-head';
+      pad.insertBefore(head, heads[0]);
+      heads.forEach((el) => head.appendChild(el));
+    }
+    /* the head sticks at the pad's padding edge, so the table head belongs exactly one head-height
+       below it. Height does not change with the scroll position, which keeps this stable. */
+    pad.style.setProperty('--vh-sticky', Math.max(0, Math.round(head.offsetHeight)) + 'px');
+  };
+
   const setView = (v) => {
     if (!canSee(v)) { toast('الشاشة دي لمدير المحل بس', true); return; }
     state.view = v; if (typeof setPageSize === 'function' && v !== 'receipt') setPageSize(false);
@@ -192,6 +215,7 @@
     $('#ticket').style.display = v === 'cashier' ? '' : 'none';
     $('#tbSearch').style.display = v === 'cashier' ? '' : 'none';
     $('.topbar').classList.toggle('is-plain', v !== 'cashier');
+    requestAnimationFrame(() => { syncSticky(); setTimeout(syncSticky, 120); });
     if (v === 'dashboard') renderDashboard();
     if (v === 'invoices') renderInvoices();
     if (v === 'products') renderProducts();
@@ -2200,6 +2224,25 @@
     setView('cashier');
     tick();
     if (!boot._clock) { boot._clock = setInterval(tick, 20000); }
+    /* any re-render that changes a head's height re-measures it, so the sticky table head never
+       lands under the toolbar or floats above it */
+    if (!boot._stickyBound) {
+      boot._stickyBound = true;
+      if (window.ResizeObserver) {
+        const ro = new ResizeObserver(() => syncSticky());
+        const views = document.querySelector('.views');
+        if (views) ro.observe(views);
+        /* a screen that renders after the view is shown (any async load) changes the pad's children,
+           so watch the subtree too: the sticky offset must follow the head it was measured from */
+        if (window.MutationObserver && views) {
+          let t = null;
+          new MutationObserver(() => { clearTimeout(t); t = setTimeout(syncSticky, 40); })
+            .observe(views, { childList: true, subtree: true });
+        }
+      }
+      window.addEventListener('resize', syncSticky);
+      document.addEventListener('click', () => setTimeout(syncSticky, 60), true);
+    }
   };
 
   const init = async () => {
