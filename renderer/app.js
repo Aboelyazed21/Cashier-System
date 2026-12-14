@@ -821,20 +821,26 @@
 
   /* ---------- data ---------- */
   const reloadData = async () => {
-    const [products, cats, units, customers, held, settings, suppliers] = await Promise.all([
-      api('products.list', { status: 'active' }), api('categories.list'), api('units.list'),
-      api('customers.list'), api('held.list'), api('settings.get'),
-      state.user && state.user.role === 'admin' ? api('suppliers.list') : Promise.resolve([]),
-    ]);
-    state.products = products || [];
-    state.cats = cats || [];
-    state.units = units || [];
-    state.customers = customers || [];
-    state.held = held || [];
-    state.suppliers = suppliers || [];
-    if (settings && settings.settings) state.settings = settings.settings;
+    try {
+      const [products, cats, units, customers, held, settings, suppliers] = await Promise.all([
+        api('products.list', { status: 'active' }), api('categories.list'), api('units.list'),
+        api('customers.list'), api('held.list'), api('settings.get'),
+        state.user && state.user.role === 'admin' ? api('suppliers.list') : Promise.resolve([]),
+      ]);
+      state.products = Array.isArray(products) ? products : (products && Array.isArray(products.products) ? products.products : []);
+      state.cats = Array.isArray(cats) ? cats : (cats && Array.isArray(cats.categories) ? cats.categories : []);
+      state.units = Array.isArray(units) ? units : (units && Array.isArray(units.units) ? units.units : []);
+      state.customers = Array.isArray(customers) ? customers : (customers && Array.isArray(customers.customers) ? customers.customers : []);
+      state.held = Array.isArray(held) ? held : (held && Array.isArray(held.held) ? held.held : []);
+      state.suppliers = Array.isArray(suppliers) ? suppliers : (suppliers && Array.isArray(suppliers.suppliers) ? suppliers.suppliers : []);
+      if (settings && settings.settings) state.settings = settings.settings;
+    } catch (e) {
+      console.error('reloadData failed', e);
+      toast('تعذر تحميل البيانات: ' + (e && e.message ? e.message : 'خطأ غير معروف'), true);
+    }
     renderCats();
     renderGrid();
+    renderCart();
   };
 
 
@@ -1889,10 +1895,9 @@
       else { const r = await fetch('/api/paths'); const p = await r.json(); IMAGE_BASE = p.imageBase || '/images'; }
     } catch (e) { IMAGE_BASE = '/images'; }
     await reloadData();
-    renderCart();
     setView('cashier');
     tick();
-    setInterval(tick, 20000);
+    if (!boot._clock) { boot._clock = setInterval(tick, 20000); }
   };
 
   const init = async () => {
