@@ -1290,30 +1290,29 @@
           ${list.map((c) => `<div class="rtable-row" style="grid-template-columns:1.6fr .7fr .7fr"><span>${esc(c.name)}</span><span class="n">${c.used}</span>
             <span><button class="mini-btn" data-cdel="${c.id}"${c.used ? ' disabled' : ''}>حذف</button></span></div>`).join('') || '<div class="empty-note">مفيش تصنيفات</div>'}
         </div>
-        <label class="fld" style="margin-top:10px"><span>تصنيف جديد</span><input class="input" id="newCat" placeholder="مثال: صيانة"></label>
-        <div class="pay-err" id="catErr"></div>
-        <div class="modal-actions"><button class="ghost-btn" data-close>إغلاق</button><button class="pay-btn" id="catSave">إضافة</button></div>`);
-      $('#catSave').onclick = async () => {
-        const name = $('#newCat').value.trim();
-        if (!name) { $('#catErr').textContent = 'اسم التصنيف مطلوب'; return; }
-        const btn = $('#catSave'); if (btn.dataset.busy) return; btn.dataset.busy='1'; btn.disabled=true;
+        <label class="fld" style="margin-top:10px"><span>تصنيف جديد</span><input class="input" id="expCatName" placeholder="مثال: صيانة"></label>
+        <div class="pay-err" id="expCatErr"></div>
+        <div class="modal-actions"><button class="ghost-btn" data-close>إغلاق</button><button class="pay-btn" id="expCatSave">إضافة</button></div>`);
+      $('#expCatSave').onclick = async () => {
+        const name = $('#expCatName').value.trim();
+        if (!name) { $('#expCatErr').textContent = 'اسم التصنيف مطلوب'; return; }
+        const btn = $('#expCatSave'); if (btn.dataset.busy) return; btn.dataset.busy='1'; btn.disabled=true;
         const r = await api('expense_categories.save', { category: { name } });
-        if (!r.ok) { delete btn.dataset.busy; btn.disabled=false; $('#catErr').textContent = r.error; return; }
-        const fresh = await api('expenses.categories');
+        if (!r.ok) { delete btn.dataset.busy; btn.disabled=false; $('#expCatErr').textContent = r.error; return; }
+        const fresh = (await api('expense_categories.list')).categories || [];
         state.expenseCats = fresh;
         render(fresh);
-        // keep expenses page in sync (dropdown etc.)
         if (state.view === 'expenses') renderExpenses();
-        toast('التصنيف اتضاف');
+        toast('تم إضافة التصنيف');
       };
       $$('#modalLayer [data-cdel]').forEach((b) => { b.onclick = async () => {
         const r = await api('expense_categories.delete', { id: Number(b.dataset.cdel) });
-        if (!r.ok) { $('#catErr').textContent = r.error; return; }
-        const fresh = await api('expenses.categories');
+        if (!r.ok) { $('#expCatErr').textContent = r.error; return; }
+        const fresh = (await api('expense_categories.list')).categories || [];
         state.expenseCats = fresh;
         render(fresh);
         if (state.view === 'expenses') renderExpenses();
-        toast('التصنيف اتحذف');
+        toast('تم حذف التصنيف');
       }; });
     };
     render(cats || state.expenseCats || []);
@@ -1739,7 +1738,7 @@
       if (editCat) { catPrompt('تعديل تصنيف', editCat.dataset.name, (name) => api('categories.save', { category: { id: Number(editCat.dataset.editcat), name } })); return; }
       const addSub = t.closest('[data-addsub]');
       if (addSub) { catPrompt('تصنيف فرعي جديد', '', (name) => api('categories.save', { category: { name, parent_id: Number(addSub.dataset.addsub) } })); return; }
-      if (t.id === 'newCat') { catPrompt('تصنيف رئيسي جديد', '', (name) => api('categories.save', { category: { name } })); return; }
+      if (t.id === 'newCat' && t.tagName === 'BUTTON') { catPrompt('تصنيف رئيسي جديد', '', (name) => api('categories.save', { category: { name } })); return; }
       const edit = t.closest('[data-edit]');
       if (edit) { const p = state.products.find((x) => x.id === Number(edit.dataset.edit)); productForm(p); return; }
       const mv = t.closest('[data-moves]');
