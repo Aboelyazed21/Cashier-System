@@ -201,7 +201,7 @@ function deleteCustomer(db, { id }, user) {
   if (!c) return { ok: false, error: 'العميل غير موجود' };
   if (Number(c.balance_cents || 0) > 0) return { ok: false, error: 'لا يمكن حذف العميل لوجود مديونية مستحقة.' };
   const hasHistory = db.prepare("SELECT 1 FROM invoices WHERE customer_id=? LIMIT 1").get(id)
-    || db.prepare("SELECT 1 FROM payments WHERE customer_id=? LIMIT 1").get(id)
+    || (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='customer_payments'").get() ? db.prepare("SELECT 1 FROM customer_payments WHERE customer_id=? LIMIT 1").get(id) : null)
     || db.prepare("SELECT 1 FROM sale_returns WHERE customer_id=? LIMIT 1").get(id);
   if (hasHistory) {
     db.prepare('UPDATE customers SET is_active=0 WHERE id=?').run(id);

@@ -33,7 +33,7 @@ function build(db, opts = {}) {
   const H = {
     'auth.login': (p) => {
       const r = S.login(db, p);
-      if (r.ok) { session.user = r.user; if (p && p.remember) r.token = S.createSession(db, r.user.id); }
+      if (r.ok) { session.user = r.user; const remember = !p || p.remember !== false; if (remember) r.token = S.createSession(db, r.user.id); }
       return r;
     },
     'auth.resume': (p) => { const r = S.resumeSession(db, p && p.token); if (r.ok) session.user = r.user; return r; },
