@@ -726,7 +726,11 @@ function commitSaleReturn(db, payload, user) {
   const picked = (lines || []).filter((l) => Number(l.qty_milli) > 0);
   if (!picked.length) return { ok: false, error: 'اختار صنف وكمية' };
 
-  const method = ['cash', 'card', 'credit', 'apply_new', 'pending'].includes(refund_method) ? refund_method : 'cash';
+  const method = ['cash', 'card', 'credit', 'apply_new'].includes(refund_method) ? refund_method : 'cash';
+  /* "تسوية معلقة" used to be accepted and then written down with no cash movement, no customer
+     balance and no settlement path anywhere: the return looked done and the customer was never paid.
+     Until a settlement flow exists, refusing it is the only honest answer. */
+  if (refund_method === 'pending') return { ok: false, error: 'التسوية المعلقة مش متاحة — اختار نقدي أو رصيد عميل' };
   const ts = now();
   let total = 0;
   const prepared = [];
@@ -747,13 +751,14 @@ function commitSaleReturn(db, payload, user) {
   if ((method === 'cash' || method === 'card') && total > paidTotal) {
     return { ok: false, error: 'لا يمكن رد مبلغ نقدي أكبر من المبلغ المدفوع فعليًا في الفاتورة. استخدم رصيد عميل أو تسوية معلقة.' };
   }
-  // for credit invoices / credit refund: cap by outstanding liability
-  if (method === 'credit' && inv.customer_id) {
+  /* A refund that goes on the customer's account can only cancel debt the customer actually has.
+     Both credit routes are capped the same way: otherwise a 300 return against a 100 balance would
+     leave the shop owing the customer 200 with nothing recorded to pay it. */
+  if ((method === 'credit' || method === 'apply_new') && inv.customer_id) {
     const cust = db.prepare('SELECT balance_cents FROM customers WHERE id=?').get(inv.customer_id);
-    const outstanding = Math.max(0, Number(cust?.balance_cents || 0));
-    // allow credit refund up to total, but not more than outstanding? better cap to outstanding to avoid negative debt
+    const outstanding = Math.max(0, Number((cust && cust.balance_cents) || 0));
     if (total > outstanding) {
-      return { ok: false, error: 'قيمة المرتجع أكبر من مديونية العميل الحالية. استخدم تسوية مناسبة.' };
+      return { ok: false, error: 'قيمة المرتجع أكبر من مديونية العميل الحالية (' + (outstanding / 100).toFixed(2) + ' ج.م) — استرد الباقي نقدًا' };
     }
   }
 

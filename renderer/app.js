@@ -1252,7 +1252,7 @@
             <option value="cash">نقدًا</option>
             <option value="credit">رصيد عميل</option>
             <option value="apply_new">تطبيق على فاتورة بيع جديدة</option>
-            <option value="pending">تسوية معلقة</option>
+
           </select></label>
         <label class="fld" style="grid-column:1/-1"><span>تفاصيل إضافية (اختياري)</span><input class="input" id="retNote" placeholder="ملاحظة"></label>
         <label class="fld" style="grid-column:1/-1"><span>كلمة سر المدير (للحالات الاستثنائية فقط)</span><input class="input" id="retMgrPass" type="password" placeholder="اتركها فارغة إذا غير مطلوبة"></label>
@@ -1331,7 +1331,7 @@
       const method = $('#retMethod').value;
       if ((method === 'credit' || method === 'apply_new') && !currentInv.customer_id) { $('#retErr').textContent = 'هذا النوع من الاسترداد يحتاج عميل مرتبط بالفاتورة'; return; }
       const total = calc();
-      const summary = 'تأكيد مرتجع المبيعات؟\nالفاتورة: ' + currentInv.number + '\nعدد الأصناف: ' + lines.length + '\nالإجمالي: ' + money(total) + ' ج.م\nطريقة الاسترداد: ' + ({cash:'نقدًا',credit:'رصيد عميل',apply_new:'تطبيق على فاتورة جديدة',pending:'تسوية معلقة'}[method]||method);
+      const summary = 'تأكيد مرتجع المبيعات؟\nالفاتورة: ' + currentInv.number + '\nعدد الأصناف: ' + lines.length + '\nالإجمالي: ' + money(total) + ' ج.م\nطريقة الاسترداد: ' + ({cash:'نقدًا',credit:'رصيد عميل',apply_new:'تطبيق على فاتورة جديدة',pending:'تسوية معلقة (غير متاحة)'}[method]||method);
       if (!confirm(summary)) return;
       btn.dataset.busy = '1'; btn.disabled = true;
       const manager_password = ($('#retMgrPass') && $('#retMgrPass').value) || '';
