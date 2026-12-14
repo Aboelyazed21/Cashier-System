@@ -544,6 +544,13 @@ function deleteSupplier(db, { id }, user) {
 }
 
 function commitPurchase(db, payload, user) {
+  /* The cashier's Save button can be clicked twice before the screen closes; the token makes
+     the second call return the invoice the first one wrote instead of writing another. */
+  const token = payload.client_token || null;
+  if (token) {
+    const ex = db.prepare('SELECT id FROM purchases WHERE client_token=?').get(token);
+    if (ex) return { ok: true, duplicate: true, purchase: getPurchase(db, ex.id) };
+  }
   const rawItems = (payload.items || []);
   if (!rawItems.length) return { ok: false, error: 'فاتورة المشتريات فاضية' };
   const items = rawItems.map((i) => ({
@@ -564,8 +571,8 @@ function commitPurchase(db, payload, user) {
 
   const run = db.transaction(() => {
     const number = nextNumber(db, 'purchases', 'PUR-');
-    const pid = db.prepare(`INSERT INTO purchases (number, supplier_id, user_id, subtotal_cents, paid_cents, credit_cents, pay_method, created_at)
-      VALUES (?,?,?,?,?,?,?,?)`).run(number, supplier.id, user.id, subtotal, paid, credit, method, ts).lastInsertRowid;
+    const pid = db.prepare(`INSERT INTO purchases (number, supplier_id, user_id, subtotal_cents, paid_cents, credit_cents, pay_method, client_token, created_at)
+      VALUES (?,?,?,?,?,?,?,?,?)`).run(number, supplier.id, user.id, subtotal, paid, credit, method, token, ts).lastInsertRowid;
     const lineIns = db.prepare(`INSERT INTO purchase_lines (purchase_id, product_id, qty_milli, unit_cost_cents, line_total_cents, cost_after_cents) VALUES (?,?,?,?,?,?)`);
     for (const i of items) {
       const newCost = applyIncomingCost(db, i.product_id, i.qty_milli, i.unit_cost_cents); // moving weighted average

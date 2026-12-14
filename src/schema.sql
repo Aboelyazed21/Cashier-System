@@ -214,6 +214,7 @@ CREATE TABLE IF NOT EXISTS purchases (
   credit_cents   INTEGER NOT NULL DEFAULT 0,
   pay_method     TEXT NOT NULL DEFAULT 'cash' CHECK (pay_method IN ('cash','credit','partial')),
   status         TEXT NOT NULL DEFAULT 'committed' CHECK (status IN ('committed','cancelled')),
+  client_token   TEXT,
   created_at     TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS purchase_lines (

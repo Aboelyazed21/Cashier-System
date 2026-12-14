@@ -910,13 +910,43 @@
       </div>`;
   };
 
-  const purchaseForm = (lines) => {
+  /* The invoice form keeps three things in one place: the lines already added, the row the
+     cashier is filling in right now, and the supplier/payment choice. Re-rendering the modal
+     (adding or deleting a line) must not drop any of them. */
+  const purNewToken = () => 'pur-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  const purCaptureForm = () => {
+    const f = state._purForm || (state._purForm = { token: purNewToken() });
+    if ($('#purSup')) f.supplier_id = Number($('#purSup').value);
+    if ($('#purMethod')) f.pay_method = $('#purMethod').value;
+    if ($('#purPaid')) f.paid = $('#purPaid').value;
+    if (!f.token) f.token = purNewToken();
+    return f;
+  };
+  /* The row currently typed into the form (product + qty + cost), not yet added to the lines. */
+  const purPendingRow = () => {
+    const sel = $('#purProd');
+    if (!sel) return null;
+    const p = state.products.find((x) => x.id === Number(sel.value));
+    if (!p) return null;
+    const qtyRaw = ($('#purQty') ? $('#purQty').value : '').trim();
+    const costRaw = ($('#purCost') ? $('#purCost').value : '').trim();
+    return { product: p, qtyRaw, costRaw, qty_milli: Math.round(Number(qtyRaw || 0) * 1000), unit_cost_cents: Math.round(Number(costRaw || 0) * 100) };
+  };
+
+  const purchaseForm = (lines, form) => {
     const L = lines || [];
+    const f = form === null ? {} : (form || state._purForm || {});
+    const supplierId = f.supplier_id != null ? Number(f.supplier_id) : (state.suppliers[0] ? state.suppliers[0].id : null);
+    const method = f.pay_method || 'cash';
+    const paid = f.paid == null ? '' : String(f.paid);
+    const token = f.token || purNewToken();
+    state._purForm = { supplier_id: supplierId, pay_method: method, paid, token };
+    state._purLines = L;
     const total = L.reduce((t, l) => t + Math.round(l.unit_cost_cents * l.qty_milli / 1000), 0);
     openModal(`
       <div class="modal-head"><div><h3>فاتورة مشتريات</h3><p>${L.length} صنف · ${money(total)} ج.م</p></div><button class="icon-btn" data-close>×</button></div>
       <label class="fld"><span>المورد</span><select class="input" id="purSup">
-        ${state.suppliers.filter((s)=>s.is_active!==0).map((s) => `<option value="${s.id}">${esc(s.name)} — مستحق ${money(s.balance_cents)}</option>`).join('')}</select></label>
+        ${state.suppliers.filter((s)=>s.is_active!==0).map((s) => `<option value="${s.id}"${s.id === supplierId ? ' selected' : ''}>${esc(s.name)} — مستحق ${money(s.balance_cents)}</option>`).join('')}</select></label>
       <div class="fgrid">
         <label class="fld"><span>المنتج</span><select class="input" id="purProd">
           ${state.products.map((p) => `<option value="${p.id}">${esc(p.name)} (${esc(p.sku)})</option>`).join('')}</select></label>
@@ -927,12 +957,11 @@
       ${L.length ? `<div class="panel" style="margin:8px 0">${L.map((l, i) => `<div class="rtable-row" style="grid-template-columns:2fr 1fr 1fr .6fr"><span class="strong">${esc(l.name)}</span><span class="n">${qty(l.qty_milli)}</span><span class="n">${money(l.unit_cost_cents)}</span><span><button class="mini-btn" data-purdel="${i}">حذف</button></span></div>`).join('')}</div>` : ''}
       <div class="fgrid">
         <label class="fld"><span>طريقة الدفع</span><select class="input" id="purMethod">
-          <option value="cash">نقدي بالكامل</option><option value="credit">آجل بالكامل</option><option value="partial">دفع جزئي</option></select></label>
-        <label class="fld"><span>المدفوع الآن (للدفع الجزئي)</span><input class="input" id="purPaid" inputmode="decimal" placeholder="0"></label>
+          <option value="cash"${method === 'cash' ? ' selected' : ''}>نقدي بالكامل</option><option value="credit"${method === 'credit' ? ' selected' : ''}>آجل بالكامل</option><option value="partial"${method === 'partial' ? ' selected' : ''}>دفع جزئي</option></select></label>
+        <label class="fld"><span>المدفوع الآن (للدفع الجزئي)</span><input class="input" id="purPaid" inputmode="decimal" placeholder="0" value="${esc(paid)}"></label>
       </div>
       <div class="pay-err" id="purErr"></div>
       <div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="purSave">حفظ الفاتورة</button></div>`, 'modal-wide');
-    state._purLines = L;
   };
 
   const renderSuppliers = async () => {
@@ -1258,8 +1287,9 @@
           <span class="n">${esc(e.spent_at || (e.created_at || '').slice(0, 10))}</span>
           <span><button class="mini-btn" data-exp="${e.id}">تعديل</button></span></div>`).join('') || '<div class="empty-note">مفيش مصروفات</div>'}
       </div>`;
-    $('#expNew').onclick = () => expenseModal(null, cats);
-    $('#expCats').onclick = () => categoriesModal(cats);
+    state.expenseCats = cats;
+    $('#expNew').onclick = () => expenseModal(null, state.expenseCats);
+    $('#expCats').onclick = () => categoriesModal();
     $$('[data-exp]').forEach((b) => { b.onclick = () => expenseModal(list.expenses.find((x) => String(x.id) === b.dataset.exp), cats); });
   };
 
@@ -1316,7 +1346,6 @@
         toast('تم حذف التصنيف');
       }; });
     };
-    render(cats || state.expenseCats || []);
   };
 
   /* ---------- reports centre ---------- */
@@ -1790,7 +1819,7 @@
         return;
       }
       if (t.id === 'saveSettings') { saveSettings(); return; }
-      if (t.id === 'newPurchase') { purchaseForm([]); return; }
+      if (t.id === 'newPurchase') { state._purForm = null; state._purLines = []; purchaseForm([], null); return; }
       if (t.id === 'newSupplier') {
         openModal(`<div class="modal-head"><div><h3>مورد جديد</h3></div><button class="icon-btn" data-close>×</button></div>
           <label class="fld"><span>الاسم *</span><input class="input" id="supName" required></label>
@@ -1854,31 +1883,38 @@
         return;
       }
       if (t.id === 'purAdd') {
-        const p = state.products.find((x) => x.id === Number($('#purProd').value));
-        const q = Math.round(Number($('#purQty').value || 0) * 1000);
-        const cost = Math.round(Number($('#purCost').value || 0) * 100);
-        if (!p || q <= 0) { $('#purErr').textContent = 'كمية غير صحيحة'; return; }
-        const lines = (state._purLines || []).concat([{ product_id: p.id, name: p.name, qty_milli: q, unit_cost_cents: cost }]);
-        purchaseForm(lines); return;
+        const row = purPendingRow();
+        if (!row) { $('#purErr').textContent = 'اختار الصنف واكتب الكمية'; return; }
+        if (!row.qtyRaw) { $('#purErr').textContent = 'اكتب الكمية'; return; }
+        if (!(row.qty_milli > 0)) { $('#purErr').textContent = 'كمية غير صحيحة'; return; }
+        if (!row.costRaw) { $('#purErr').textContent = 'اكتب سعر الشراء للوحدة'; return; }
+        const form = purCaptureForm();
+        const lines = (state._purLines || []).concat([{ product_id: row.product.id, name: row.product.name, qty_milli: row.qty_milli, unit_cost_cents: row.unit_cost_cents }]);
+        purchaseForm(lines, form); return;
       }
       const pdel = t.closest('[data-purdel]');
-      if (pdel) { const lines = (state._purLines || []).slice(); lines.splice(Number(pdel.dataset.purdel), 1); purchaseForm(lines); return; }
+      if (pdel) { const form = purCaptureForm(); const lines = (state._purLines || []).slice(); lines.splice(Number(pdel.dataset.purdel), 1); purchaseForm(lines, form); return; }
       if (t.id === 'purSave') {
         if (t.dataset.busy) return;
+        if (!state.suppliers.length) { $('#purErr').textContent = 'أضف مورد الأول'; return; }
+        const form = purCaptureForm();
         const lines = (state._purLines || []).map((l) => ({ product_id: l.product_id, qty_milli: l.qty_milli, unit_cost_cents: l.unit_cost_cents }));
-        // Auto-add the pending row if the user filled it but forgot to click "إضافة صنف" (BUG-002).
-        if (!lines.length) {
-          const p = state.products.find((x) => x.id === Number($('#purProd') && $('#purProd').value));
-          const q = Math.round(Number($('#purQty') && $('#purQty').value || 0) * 1000);
-          const cost = Math.round(Number($('#purCost') && $('#purCost').value || 0) * 100);
-          if (p && q > 0 && cost >= 0) lines.push({ product_id: p.id, qty_milli: q, unit_cost_cents: cost });
+        /* The row the cashier typed in but did not press "إضافة صنف" on still counts:
+           the product is visibly selected in the form, so it must reach the invoice. */
+        const row = purPendingRow();
+        if (row && row.qtyRaw) {
+          if (!row.costRaw) { $('#purErr').textContent = 'اكتب سعر الشراء للوحدة'; return; }
+          if (!(row.qty_milli > 0)) { $('#purErr').textContent = 'كمية غير صحيحة'; return; }
+          lines.push({ product_id: row.product.id, qty_milli: row.qty_milli, unit_cost_cents: row.unit_cost_cents });
         }
         if (!lines.length) { $('#purErr').textContent = 'أضف صنف واحد على الأقل'; return; }
-        if (lines.some((l) => l.qty_milli <= 0)) { $('#purErr').textContent = 'الكمية لازم تكون أكبر من صفر'; return; }
-        if (lines.some((l) => l.unit_cost_cents < 0)) { $('#purErr').textContent = 'سعر الشراء لا يمكن أن يكون سالباً'; return; }
+        const paidRaw = ($('#purPaid') ? $('#purPaid').value : '').trim();
+        const paidCents = Math.round(Number(paidRaw || 0) * 100);
+        if (form.pay_method === 'partial' && paidRaw === '') { $('#purErr').textContent = 'اكتب المبلغ المدفوع'; return; }
         t.dataset.busy = '1'; t.disabled = true;
-        const r = await api('purchases.create', { supplier_id: Number($('#purSup').value), items: lines, pay_method: $('#purMethod').value, paid_cents: Math.round(Number($('#purPaid').value || 0) * 100) });
+        const r = await api('purchases.create', { supplier_id: Number($('#purSup').value), items: lines, pay_method: form.pay_method, paid_cents: paidCents, client_token: form.token });
         if (!r.ok) { delete t.dataset.busy; t.disabled = false; $('#purErr').textContent = r.error; return; }
+        state._purForm = null; state._purLines = [];
         closeModal(); await reloadData(); renderPurchases(); toast('فاتورة المشتريات ' + r.purchase.number + ' اتسجلت');
         return;
       }

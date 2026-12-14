@@ -189,21 +189,36 @@ function listExpenseCategories(db) {
   return { ok: true, categories: rows };
 }
 
+/* Names are compared after trimming and without case, so "حراسة", " حراسة " and
+   "HARESSA" vs "haressa" cannot both exist. The row and its audit line are written in one
+   transaction, and a database error is reported as an error, never as a success. */
+const DUP_CATEGORY = 'فيه تصنيف بنفس الاسم بالفعل';
 function saveExpenseCategory(db, c, user) {
-  const name = (c.name || '').trim();
+  const name = String(c.name == null ? '' : c.name).trim();
   if (!name) return { ok: false, error: 'اسم التصنيف مطلوب' };
-  if (c.id) {
-    const old = db.prepare('SELECT * FROM expense_categories WHERE id=?').get(c.id);
-    if (!old) return { ok: false, error: 'التصنيف مش موجود' };
-    db.prepare('UPDATE expense_categories SET name=? WHERE id=?').run(name, c.id);
-    audit(db, user, 'expense_category.update', 'expense_categories', c.id, JSON.stringify({ old: old.name, new: name }));
-    return { ok: true, id: c.id };
+  const id = c.id ? Number(c.id) : null;
+  try {
+    const clash = db.prepare('SELECT id, name FROM expense_categories WHERE lower(trim(name)) = lower(?) AND id IS NOT ?').get(name, id);
+    if (clash) return { ok: false, error: DUP_CATEGORY + ' (' + clash.name + ')' };
+    if (id) {
+      const old = db.prepare('SELECT * FROM expense_categories WHERE id=?').get(id);
+      if (!old) return { ok: false, error: 'التصنيف مش موجود' };
+      db.transaction(() => {
+        db.prepare('UPDATE expense_categories SET name=? WHERE id=?').run(name, id);
+        audit(db, user, 'expense_category.update', 'expense_categories', id, { old: old.name, new: name });
+      })();
+      return { ok: true, id, name };
+    }
+    const newId = db.transaction(() => {
+      const info = db.prepare('INSERT INTO expense_categories (name) VALUES (?)').run(name);
+      audit(db, user, 'expense_category.create', 'expense_categories', info.lastInsertRowid, { name });
+      return info.lastInsertRowid;
+    })();
+    return { ok: true, id: newId, name };
+  } catch (e) {
+    if (/UNIQUE/i.test(String(e && e.message))) return { ok: false, error: DUP_CATEGORY };
+    return { ok: false, error: 'مش قادر أحفظ التصنيف: ' + (e && e.message ? e.message : 'خطأ غير معروف') };
   }
-  const dup = db.prepare('SELECT id FROM expense_categories WHERE LOWER(TRIM(name))=LOWER(TRIM(?))').get(name);
-  if (dup) return { ok: false, error: 'فيه تصنيف بنفس الاسم بالفعل' };
-  const info = db.prepare('INSERT INTO expense_categories (name) VALUES (?)').run(name);
-  audit(db, user, 'expense_category.create', 'expense_categories', info.lastInsertRowid, JSON.stringify({ name }));
-  return { ok: true, id: info.lastInsertRowid };
 }
 
 function deleteExpenseCategory(db, id, user) {
@@ -519,6 +534,8 @@ function ensureSchema(db) {
   add('shifts', 'difference_cents', 'INTEGER');
   add('shifts', 'difference_reason', 'TEXT');
   add('shifts', 'closed_by', 'INTEGER');
+  add('purchases', 'client_token', 'TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_purchases_token ON purchases(client_token) WHERE client_token IS NOT NULL');
   add('expenses', 'spent_at', 'TEXT');
   add('expenses', 'shift_id', 'INTEGER');
   add('expenses', 'edited_by', 'INTEGER');
