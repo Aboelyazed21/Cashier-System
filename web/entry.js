@@ -65,7 +65,15 @@ async function autoSnapshot(reason, force) {
   localStorage.setItem('last_auto_at', d.toISOString());
   let folder = { folder: false };
   try { folder = await writeToFolder(bytes, 'minibra-auto-' + nameStamp(d) + '.sqlite'); } catch (e) { folder = { folder: true, written: false, error: e.message }; }
-  return { key, ...folder };
+  let drive = { drive: false };
+  if (localStorage.getItem('gdrive_auto_backup') === '1') {
+    try {
+      const r = await window.webBackup.driveUploadBytes(bytes, reason);
+      drive = { drive: true, driveUploaded: !!(r && r.ok), driveError: r && !r.ok ? r.error : null };
+      if (r && r.ok) localStorage.setItem('gdrive_last_auto_at', d.toISOString());
+    } catch (e) { drive = { drive: true, driveUploaded: false, driveError: e && e.message ? e.message : String(e) }; }
+  }
+  return { key, ...folder, ...drive };
 }
 window.__autoSnapshot = autoSnapshot;
 
@@ -157,7 +165,7 @@ window.webBackup = {
   async info() {
     let est = null; try { est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null; } catch (e) { /* ignore */ }
     let persisted = null; try { persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : null; } catch (e) { /* ignore */ }
-    return { lastBackup: localStorage.getItem('last_backup_at'), lastAuto: localStorage.getItem('last_auto_at'), folder: localStorage.getItem('backup_dir_name'), needPerm: !!window.__needDirPerm, canFolder: !!window.showDirectoryPicker, persisted, usage: est && est.usage, quota: est && est.quota, driveClientId: localStorage.getItem('gdrive_client_id') || '', driveEmail: localStorage.getItem('gdrive_email') || '', driveLast: localStorage.getItem('gdrive_last_backup_at') || '' };
+    return { lastBackup: localStorage.getItem('last_backup_at'), lastAuto: localStorage.getItem('last_auto_at'), folder: localStorage.getItem('backup_dir_name'), needPerm: !!window.__needDirPerm, canFolder: !!window.showDirectoryPicker, persisted, usage: est && est.usage, quota: est && est.quota, driveClientId: localStorage.getItem('gdrive_client_id') || '', driveEmail: localStorage.getItem('gdrive_email') || '', driveLast: localStorage.getItem('gdrive_last_backup_at') || '', driveAuto: localStorage.getItem('gdrive_auto_backup') === '1', driveLastAuto: localStorage.getItem('gdrive_last_auto_at') || '' };
   },
 
   /* ---------- Google Drive backup (manual connect/upload/restore) ---------- */
@@ -171,6 +179,7 @@ window.webBackup = {
     });
   },
   saveDriveClientId(id) { localStorage.setItem('gdrive_client_id', String(id || '').trim()); return { ok: true }; },
+  setDriveAuto(v) { localStorage.setItem('gdrive_auto_backup', v ? '1' : '0'); return { ok: true }; },
   async driveConnect(interactive = true) {
     const clientId = (localStorage.getItem('gdrive_client_id') || '').trim();
     if (!clientId) return { ok: false, error: 'ضع Google OAuth Client ID أولاً' };
@@ -199,12 +208,10 @@ window.webBackup = {
     if (!r.ok) throw new Error(r.error || 'فشل الاتصال بـ Google Drive');
     return this._driveToken;
   },
-  async driveUpload() {
-    await ready;
+  async driveUploadBytes(bytes, reason = 'manual') {
     const token = await this._driveAuth();
-    const bytes = state.db.export(); state.db.exec('PRAGMA foreign_keys = ON');
     const name = 'minibra-backup-' + stamp() + '.sqlite';
-    const meta = { name, mimeType: 'application/x-sqlite3' };
+    const meta = { name, mimeType: 'application/x-sqlite3', description: 'Minibra POS backup (' + reason + ')' };
     const body = new FormData();
     body.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
     body.append('file', new Blob([bytes], { type: 'application/x-sqlite3' }));
@@ -214,6 +221,11 @@ window.webBackup = {
     localStorage.setItem('gdrive_last_backup_at', new Date().toISOString());
     localStorage.setItem('gdrive_last_file_id', data.id || '');
     return { ok: true, file: data };
+  },
+  async driveUpload() {
+    await ready;
+    const bytes = state.db.export(); state.db.exec('PRAGMA foreign_keys = ON');
+    return await this.driveUploadBytes(bytes, 'manual');
   },
   async driveList() {
     const token = await this._driveAuth();

@@ -739,7 +739,8 @@
       <h4 class="ex-h" style="margin-top:16px">Google Drive (نسخة احتياطية سحابية)</h4>
       <p class="pane-hint" style="margin-top:0">اربط حساب Google لرفع/استرجاع نسخة احتياطية من Google Drive (يدوي). لازم Google OAuth Client ID من Google Cloud، وتضيف رابط الموقع ضمن Authorized JavaScript origins.</p>
       <label class="fld"><span>Google OAuth Client ID</span><input class="input" id="gdClientId" dir="ltr" value="${esc(i.driveClientId || '')}" placeholder="xxxx.apps.googleusercontent.com"></label>
-      <p class="pane-hint">الحساب المتصل: <b>${i.driveEmail ? esc(i.driveEmail) : 'غير متصل'}</b><br>آخر رفع إلى Drive: <b>${when(i.driveLast)}</b></p>
+      <p class="pane-hint">الحساب المتصل: <b>${i.driveEmail ? esc(i.driveEmail) : 'غير متصل'}</b><br>آخر رفع إلى Drive: <b>${when(i.driveLast)}</b><br>آخر رفع تلقائي: <b>${when(i.driveLastAuto)}</b></p>
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0"><input type="checkbox" id="gdAuto" ${i.driveAuto ? 'checked' : ''}> رفع نسخة تلقائية إلى Google Drive (أفضل مجهود عند توفر الاتصال/الجلسة)</label>
       <div class="modal-actions" style="justify-content:flex-start;flex-wrap:wrap">
         <button class="ghost-btn" id="gdSave">حفظ Client ID</button>
         <button class="ghost-btn" id="gdConnect">ربط Google Drive</button>
@@ -765,7 +766,8 @@
       if (r.ok) { toast('اتسترجعت النسخة.. هيعاد التشغيل'); setTimeout(() => location.reload(), 900); } else toast(r.error, true);
     }; });
 
-    $('#gdSave').onclick = () => { window.webBackup.saveDriveClientId($('#gdClientId').value); toast('تم حفظ Client ID'); };
+    $('#gdSave').onclick = () => { window.webBackup.saveDriveClientId($('#gdClientId').value); window.webBackup.setDriveAuto($('#gdAuto').checked); toast('تم حفظ إعدادات Google Drive'); };
+    $('#gdAuto').onchange = () => { window.webBackup.setDriveAuto($('#gdAuto').checked); toast($('#gdAuto').checked ? 'تم تفعيل الرفع التلقائي لـ Drive' : 'تم إيقاف الرفع التلقائي لـ Drive'); };
     $('#gdConnect').onclick = async () => { const r = await window.webBackup.driveConnect(true); toast(r.ok ? 'تم ربط Google Drive' : r.error, !r.ok); if (r.ok) renderBackupCard(); };
     $('#gdUpload').onclick = async () => {
       const btn = $('#gdUpload'); btn.disabled = true; btn.textContent = 'جاري الرفع...';
