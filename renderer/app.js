@@ -125,6 +125,24 @@
     setTimeout(() => (em && em.value ? $('#loginPass') : em).focus(), 30);
   };
 
+  /* the login page ends in a real footer: the year is written by the clock, not by hand, and the
+     links that are not wired yet say so instead of pretending to be dead ends */
+  const wireLoginFooter = () => {
+    const year = $('#sfYear');
+    if (year) year.textContent = String(new Date().getFullYear());
+    const foot = $('#loginFooter');
+    if (foot && !foot.dataset.wired) {
+      foot.dataset.wired = '1';
+      foot.addEventListener('click', (e) => {
+        const a = e.target.closest('a[data-soon]');
+        if (!a) return;
+        e.preventDefault();
+        toast('الصفحة دي لسه مش متاحة');
+      });
+    }
+  };
+  wireLoginFooter();
+
   const startAuthed = async () => {
     $('#ticketCashier').textContent = state.user.name;
     $('#railUser').textContent = (state.user.name || '').split(' ')[0];

@@ -1606,3 +1606,38 @@ body{background:var(--canvas);color:var(--ink)}
   body.print-raster #printRaster{display:block!important;margin:0;padding:0}
   body.print-raster #printRaster img{display:block;width:100%;height:auto;image-rendering:pixelated}
 }
+
+/* ===== the login page's footer =====
+   The builder's credit used to float as a sentence in the middle of the page. The page now ends in a
+   real footer, built from the page's own parts rather than a style of its own: the same dark glass
+   panel as the feature tiles beside the card, the same 1px hairline, the same 16px corner, the same
+   mint accent, and the same 12px/11.5px type steps the page already uses for its quiet lines. The
+   login column is a flex column so the footer takes its own row and the page still never scrolls. */
+.login{display:flex;flex-direction:column}
+.login .login-shell{flex:1 1 auto;min-height:0}
+.site-footer{flex:none;padding:0 clamp(20px,4vw,56px) 14px}
+/* the install bar is fixed to the bottom of the window, so the login column keeps room for it and the
+   footer is never the thing it covers */
+body:has(.install-bar) .login{padding-bottom:56px}
+.sf-inner{
+  max-width:1480px;margin:0 auto;
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 22px;
+  padding:11px 16px;
+  border:1px solid rgba(255,255,255,.08);
+  border-radius:16px;
+  background:rgba(255,255,255,.04);
+  backdrop-filter:blur(8px);
+  color:#9FB3AD;
+}
+.sf-brand{display:flex;align-items:center;gap:10px;color:#EAF4F0;font-size:13px;font-weight:600;letter-spacing:.1px}
+.sf-mark{width:24px;height:24px;padding:5px;border-radius:10px;color:#8FE3C9;background:rgba(143,227,201,.12);border:1px solid rgba(143,227,201,.2)}
+.sf-links{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px}
+.sf-link{color:#9FB3AD;text-decoration:none;font-size:12px;letter-spacing:.2px;padding:2px 0;border-bottom:1px solid transparent;transition:color .15s,border-color .15s}
+.sf-link:hover,.sf-link:focus-visible{color:#8FE3C9;border-bottom-color:rgba(143,227,201,.45);outline:none}
+.sf-credit{color:#8FE3C9;opacity:.85}
+.sf-credit:hover{opacity:1}
+.sf-copy{margin:0;color:#7F918C;font-size:11.5px;letter-spacing:.2px}
+@media (max-width:900px){
+  .sf-inner{justify-content:center;text-align:center;row-gap:8px}
+  .sf-links{gap:4px 14px;justify-content:center}
+}
