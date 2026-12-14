@@ -486,6 +486,70 @@
   /* A thermal printer in text mode substitutes "?" for every Arabic character, because its code page
      has no Arabic glyphs. So the receipt is printed as a bitmap at the printer's own dot width: the
      printer then receives pixels and cannot mangle the script. */
+  const printImageRaster = (dataUrl, dots) => {
+    let host = document.getElementById('printRaster');
+    if (!host) { host = document.createElement('div'); host.id = 'printRaster'; document.body.appendChild(host); }
+    host.innerHTML = '<img alt="" src="' + dataUrl + '">';
+    let page = document.getElementById('rcRasterPage');
+    if (!page) { page = document.createElement('style'); page.id = 'rcRasterPage'; document.head.appendChild(page); }
+    page.textContent = '@page{size:' + (dots > 480 ? '80mm' : '58mm') + ' auto;margin:0}';
+    document.body.classList.add('print-raster');
+    const done = () => {
+      document.body.classList.remove('print-raster');
+      window.removeEventListener('afterprint', done);
+      setTimeout(() => { if (host) host.innerHTML = ''; }, 500);
+    };
+    window.addEventListener('afterprint', done);
+    setTimeout(() => { window.print(); setTimeout(done, 1200); }, 60);
+  };
+
+  /* The shift report and the reports centre follow their filters, so what must come out is exactly
+     what is on screen: the window captures that region and the image is printed through the same
+     bitmap path the receipts use. Text never reaches the printer, so Arabic cannot be substituted. */
+  const printRegionRaster = async (el) => {
+    const target = typeof el === 'string' ? $(el) : el;
+    if (!target) { window.print(); return { ok: false, error: 'nothing to print' }; }
+    const dots = Number(state.settings.receipt_width_dots || 0) || 576;
+    const bridge = window.api && window.api.capturePrintArea;
+    if (!bridge) { window.print(); return { ok: false, error: 'no capture in this build' }; }
+    /* the document is printed in full, not just the part that happens to be visible: the scroller it
+       lives in is walked from top to bottom and the slices are stitched into one image */
+    const scroller = target.closest('.modal-body') || target.closest('.view-pad') || target;
+    const box = scroller.getBoundingClientRect();
+    const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    const startScroll = scroller.scrollTop;
+    const slices = [];
+    let offset = 0;
+    for (let guard = 0; guard < 60; guard++) {
+      scroller.scrollTop = Math.min(offset, maxScroll);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const res = await bridge({ x: box.left, y: box.top, width: box.width, height: box.height });
+      if (!res || !res.ok) { scroller.scrollTop = startScroll; window.print(); return res || { ok: false }; }
+      slices.push({ dataUrl: res.dataUrl, top: scroller.scrollTop, w: res.width, h: res.height });
+      if (scroller.scrollTop >= maxScroll) break;
+      offset = scroller.scrollTop + scroller.clientHeight;
+    }
+    scroller.scrollTop = startScroll;
+    const totalH = Math.max(1, Math.round(slices[slices.length - 1].top * (slices[0].h / Math.max(1, scroller.clientHeight)) + slices[0].h));
+    const canvas = document.createElement('canvas');
+    canvas.width = slices[0].w;
+    canvas.height = totalH;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await Promise.all(slices.map((sl) => new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => { ctx.drawImage(img, 0, Math.round(sl.top * (sl.h / Math.max(1, scroller.clientHeight)))); resolve(); };
+      img.onerror = () => resolve();
+      img.src = sl.dataUrl;
+    })));
+    printImageRaster(canvas.toDataURL('image/png'), dots);
+    return { ok: true, width: canvas.width, height: canvas.height, slices: slices.length };
+  };
+
+  /* exposed so a rendered check can drive the print path without a printer */
+  window.__printRegion = printRegionRaster;
+
   const printModelRaster = (model) => {
     const RI = window.ReceiptImage;
     if (!RI) { window.print(); return; }
@@ -1472,6 +1536,7 @@
     const s = rep.shift;
     const diff = s.difference === null || s.difference === undefined ? null : s.difference;
     openModal(`<div class="modal-head"><div><h3>تقرير الوردية #${s.id}</h3><p>${esc(s.user_name || '')} — ${dtime(s.opened_at)}</p></div><button class="icon-btn" data-close>×</button></div>
+      <div id="shiftPrintDoc">
       <div class="kpi-row">
         <div class="kpi"><span>افتتاحي</span><b>${fmt(s.opening_cash_cents)}</b></div>
         <div class="kpi"><span>داخل</span><b>${fmt(s.cash_in)}</b></div>
@@ -1485,8 +1550,9 @@
         <div class="rtable-head" style="grid-template-columns:.8fr 1.4fr 1fr 1fr"><span>النوع</span><span>البيان</span><span>الطريقة</span><span>المبلغ</span></div>
         ${(rep.moves || []).map((m) => `<div class="rtable-row" style="grid-template-columns:.8fr 1.4fr 1fr 1fr"><span>${esc(KIND_LABEL[m.kind] || m.kind)}</span><span>${esc(m.note || '')}</span><span>${esc(m.method)}</span><span class="n">${fmt(m.amount_cents)}</span></div>`).join('') || '<div class="empty-note">مفيش حركات</div>'}
       </div>
+      </div>
       <div class="modal-actions"><button class="ghost-btn" data-close>إغلاق</button><button class="pay-btn" id="printModalBtn">طباعة</button></div>`);
-    const pb=$('#printModalBtn'); if(pb) pb.onclick=()=>{ document.body.classList.add('print-modal'); window.print(); setTimeout(()=>document.body.classList.remove('print-modal'),300); };
+    const pb=$('#printModalBtn'); if(pb) pb.onclick=()=>{ printRegionRaster('#shiftPrintDoc'); };
   };
 
   const KIND_LABEL = { sale: 'بيع', collection: 'تحصيل', expense: 'مصروف', withdrawal: 'سحب', deposit: 'إيداع', opening: 'افتتاحي', purchase_payment: 'سداد مورد', refund: 'مرتجع' };
@@ -1632,7 +1698,7 @@
           return `<span class="${c.money || c.qty ? 'n' : ''}">${esc(txt)}</span>`;
         }).join('')}</div>`).join('') || '<div class="empty-note">مفيش بيانات في الفترة دي</div>'}
       </div>` : '<div class="empty-note">التقرير مش موجود</div>';
-    $('#repPad').innerHTML = head + `<div class="rep-totals">${totals}</div>` + table;
+    $('#repPad').innerHTML = head + `<div id="repPrintDoc"><div class="rep-totals">${totals}</div>` + table + '</div>';
     $$('[data-rep]').forEach((b) => { b.onclick = () => { reportState.key = b.dataset.rep; renderReports(); }; });
     $('#repRun').onclick = () => {
       reportState.from = $('#repFrom').value; reportState.to = $('#repTo').value ? $('#repTo').value + 'T23:59:59' : '';
@@ -1654,7 +1720,7 @@
       const rows = rep.rows.map((row) => Object.fromEntries(rep.columns.map((c) => [c.t, c.money ? (row[c.k] || 0) / 100 : c.qty ? (row[c.k] || 0) / 1000 : (row[c.k] === undefined ? '' : row[c.k])])));
       window.webExcel.download('report-' + rep.key + '.xlsx', [{ name: 'التقرير', rows, header: rep.columns.map((c) => c.t), widths: rep.columns.map(() => 18) }]);
     };
-    $('#repPrint').onclick = () => window.print();
+    $('#repPrint').onclick = () => printRegionRaster('#repPrintDoc');
   };
   const TOTAL_LABEL = { count: 'عدد', total_cents: 'الإجمالي', discount_cents: 'خصم', cash_cents: 'نقدي', card_cents: 'كارت (قديم)', credit_cents: 'آجل',
     cancelled: 'ملغية', sales_cents: 'مبيعات', cost_cents: 'تكلفة', returns_cents: 'مرتجعات', gross_profit_cents: 'ربح إجمالي',

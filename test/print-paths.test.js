@@ -27,8 +27,14 @@ const PRINT_PATHS = [
   { where: 'const printCollectRaster = (payment, balanceCents) => {', document: 'collection receipt (fallback when the bitmap module is missing)', brand: true },
   { where: 'setTimeout(() => { window.print(); setTimeout(done, 1200); }, 60);', document: 'both receipts print as a bitmap', brand: true },
   { where: "t.id === 'printBtn'", document: 'sales receipt screen button', brand: true },
-  { where: 'id="printModalBtn">طباعة</button>', document: 'shift report', brand: false },
-  { where: "$('#repPrint').onclick", document: 'reports centre', brand: false },
+  /* the shift report and the reports centre follow their filters, so they are captured from the
+     window and printed as a bitmap: text never reaches the printer there either */
+  { where: "printRegionRaster('#shiftPrintDoc')", document: 'shift report as a bitmap', brand: false },
+  { where: "printRegionRaster('#repPrintDoc')", document: 'reports centre as a bitmap', brand: false },
+  /* the capture path falls back to the plain print when there is no capture bridge (web build) or
+     the capture comes back empty */
+  { where: "if (!bridge) { window.print(); return { ok: false, error: 'no capture in this build' }; }", document: 'captured document (fallback: no capture bridge)', brand: false },
+  { where: "if (!target) { window.print(); return { ok: false, error: 'nothing to print' }; }", document: 'captured document (fallback: nothing to print)', brand: false },
 ];
 
 test('the brand lines are defined once and used by every receipt renderer', () => {
