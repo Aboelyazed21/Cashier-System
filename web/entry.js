@@ -157,10 +157,96 @@ window.webBackup = {
   async info() {
     let est = null; try { est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null; } catch (e) { /* ignore */ }
     let persisted = null; try { persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : null; } catch (e) { /* ignore */ }
-    return { lastBackup: localStorage.getItem('last_backup_at'), lastAuto: localStorage.getItem('last_auto_at'), folder: localStorage.getItem('backup_dir_name'), needPerm: !!window.__needDirPerm, canFolder: !!window.showDirectoryPicker, persisted, usage: est && est.usage, quota: est && est.quota };
+    return { lastBackup: localStorage.getItem('last_backup_at'), lastAuto: localStorage.getItem('last_auto_at'), folder: localStorage.getItem('backup_dir_name'), needPerm: !!window.__needDirPerm, canFolder: !!window.showDirectoryPicker, persisted, usage: est && est.usage, quota: est && est.quota, driveClientId: localStorage.getItem('gdrive_client_id') || '', driveEmail: localStorage.getItem('gdrive_email') || '', driveLast: localStorage.getItem('gdrive_last_backup_at') || '' };
+  },
+
+  /* ---------- Google Drive backup (manual connect/upload/restore) ---------- */
+  _driveToken: null,
+  _driveTokenExp: 0,
+  _loadGis() {
+    if (window.google && window.google.accounts && window.google.accounts.oauth2) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.defer = true;
+      s.onload = () => resolve(); s.onerror = () => reject(new Error('تعذر تحميل Google Sign-In')); document.head.appendChild(s);
+    });
+  },
+  saveDriveClientId(id) { localStorage.setItem('gdrive_client_id', String(id || '').trim()); return { ok: true }; },
+  async driveConnect(interactive = true) {
+    const clientId = (localStorage.getItem('gdrive_client_id') || '').trim();
+    if (!clientId) return { ok: false, error: 'ضع Google OAuth Client ID أولاً' };
+    await this._loadGis();
+    const token = await new Promise((resolve, reject) => {
+      try {
+        const tc = window.google.accounts.oauth2.initTokenClient({
+          client_id: clientId,
+          scope: 'https://www.googleapis.com/auth/drive.file',
+          callback: (resp) => { if (resp && resp.access_token) resolve(resp); else reject(new Error((resp && resp.error_description) || 'فشل ربط Google Drive')); },
+        });
+        tc.requestAccessToken({ prompt: interactive ? 'consent' : '' });
+      } catch (e) { reject(e); }
+    });
+    this._driveToken = token.access_token;
+    this._driveTokenExp = Date.now() + ((Number(token.expires_in || 3600) - 60) * 1000);
+    try {
+      const me = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + this._driveToken } }).then(r=>r.json());
+      if (me && me.email) localStorage.setItem('gdrive_email', me.email);
+    } catch (e) {}
+    return { ok: true };
+  },
+  async _driveAuth() {
+    if (this._driveToken && Date.now() < this._driveTokenExp) return this._driveToken;
+    const r = await this.driveConnect(false);
+    if (!r.ok) throw new Error(r.error || 'فشل الاتصال بـ Google Drive');
+    return this._driveToken;
+  },
+  async driveUpload() {
+    await ready;
+    const token = await this._driveAuth();
+    const bytes = state.db.export(); state.db.exec('PRAGMA foreign_keys = ON');
+    const name = 'minibra-backup-' + stamp() + '.sqlite';
+    const meta = { name, mimeType: 'application/x-sqlite3' };
+    const body = new FormData();
+    body.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+    body.append('file', new Blob([bytes], { type: 'application/x-sqlite3' }));
+    const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,createdTime,size', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body });
+    const data = await res.json();
+    if (!res.ok) return { ok: false, error: (data && data.error && data.error.message) || 'فشل رفع النسخة على Google Drive' };
+    localStorage.setItem('gdrive_last_backup_at', new Date().toISOString());
+    localStorage.setItem('gdrive_last_file_id', data.id || '');
+    return { ok: true, file: data };
+  },
+  async driveList() {
+    const token = await this._driveAuth();
+    const q = encodeURIComponent("name contains 'minibra-backup-' and trashed=false");
+    const res = await fetch('https://www.googleapis.com/drive/v3/files?q=' + q + '&orderBy=createdTime desc&fields=files(id,name,createdTime,size)&pageSize=20', { headers: { Authorization: 'Bearer ' + token } });
+    const data = await res.json();
+    if (!res.ok) return { ok: false, error: (data && data.error && data.error.message) || 'تعذر قراءة ملفات Google Drive' };
+    return { ok: true, files: data.files || [] };
+  },
+  async driveRestore(fileId) {
+    const token = await this._driveAuth();
+    const res = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '?alt=media', { headers: { Authorization: 'Bearer ' + token } });
+    if (!res.ok) {
+      let msg = 'تعذر تنزيل النسخة من Google Drive';
+      try { const j = await res.json(); msg = (j && j.error && j.error.message) || msg; } catch (e) {}
+      return { ok: false, error: msg };
+    }
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    let test;
+    try {
+      test = new state.SQL.Database(bytes);
+      const ic = test.exec('PRAGMA integrity_check')[0].values[0][0];
+      if (ic !== 'ok') throw new Error('bad');
+      for (const t of ['users', 'products', 'invoices', 'settings']) test.exec('SELECT 1 FROM ' + t + ' LIMIT 1');
+    } catch (e) {
+      return { ok: false, error: 'الملف على Drive ليس نسخة احتياطية صالحة' };
+    } finally { if (test) test.close(); }
+    const cur = state.db.export(); state.db.exec('PRAGMA foreign_keys = ON');
+    await idb.put('sqlite_before_import', cur);
+    await idb.put('sqlite', bytes);
+    return { ok: true };
   },
 };
-
 ready = boot();
 ready.catch((e) => { window.__bootError = e; console.error(e); });
 

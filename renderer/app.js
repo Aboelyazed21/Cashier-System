@@ -726,15 +726,27 @@
     card.className = 'set-card backup-card';
     card.style.gridColumn = '1 / -1';
     card.innerHTML = `<div class="panel-head"><h3>النسخ الاحتياطي والبيانات</h3></div><div class="panel-body">
-      <p class="pane-hint" style="margin-top:0">كل بيانات المحل محفوظة على الجهاز ده وفي المتصفح ده بس. لو مسحت بيانات الموقع من المتصفح هتضيع. خد نسخة بره الجهاز بانتظام.</p>
+      <p class="pane-hint" style="margin-top:0">كل بيانات المحل محفوظة على الجهاز ده فقط في المتصفح ده بس. لو مسحت بيانات المتصفح هتضيع. خد نسخة من وقت للتاني.</p>
       <p class="pane-hint">آخر نسخة يدوية: <b>${when(i.lastBackup)}</b><br>آخر نسخة تلقائية: <b>${when(i.lastAuto)}</b><br>التخزين الدائم: <b>${i.persisted ? 'مفعّل' : 'مش مفعّل (المتصفح ممكن يمسح البيانات لو المساحة قلت)'}</b>${i.usage != null ? `<br>المساحة المستخدمة: <b>${mb(i.usage)} ميجا</b>` : ''}</p>
       <div class="modal-actions" style="justify-content:flex-start;flex-wrap:wrap"><button class="pay-btn" id="bkExport">تنزيل نسخة احتياطية</button>
       <label class="ghost-btn" style="cursor:pointer">استرجاع من ملف<input type="file" id="bkImport" accept=".sqlite,.db,application/x-sqlite3" hidden></label></div>
       <h4 class="ex-h">النسخ التلقائي</h4>
-      <p class="pane-hint" style="margin-top:0">البرنامج بيعمل نسخة تلقائية أول ما يتفتح (لو عدّى يوم تقريبًا على آخر واحدة) وكل ما تقفل وردية، وبيحتفظ بآخر ٧ نسخ جوه المتصفح. وكمان يقدر يحفظ نسخة في مجلد تختاره على الجهاز${i.canFolder ? '' : ' (اختيار المجلد شغال في Chrome وEdge على الكمبيوتر بس)'}. النسخ التلقائي بيشتغل والبرنامج مفتوح بس.</p>
+      <p class="pane-hint" style="margin-top:0">البرنامج بيعمل نسخة تلقائية حول ما تفتح (لو عدى يوم تقريبًا على آخر واحدة) وبيحفظ برضه ٥ نسخ جوه المتصفح${i.canFolder ? '' : ' (اختيار المجلد شغال في Chrome وEdge على الكمبيوتر بس)'}. النسخ التلقائي بيشتغل والمتصفح مقفول بس.</p>
       <p class="pane-hint">المجلد: <b>${i.folder ? esc(i.folder) : 'لسه ما اتحددش'}</b>${i.needPerm ? ' — المتصفح محتاج إذنك تاني' : ''}</p>
       <div class="modal-actions" style="justify-content:flex-start;flex-wrap:wrap"><button class="ghost-btn" id="bkFolder"${i.canFolder ? '' : ' disabled'}>اختيار مجلد للنسخ</button>${i.needPerm ? '<button class="pay-btn" id="bkAllow">السماح بالحفظ في المجلد</button>' : ''}<button class="ghost-btn" id="bkNow">نسخة تلقائية الآن</button></div>
-      ${autos.length ? `<div class="receipt-lite" style="margin-top:10px">${autos.map((a) => `<div class="rl-row"><span>${when(a.at)} · ${a.reason === 'shift-close' ? 'قفل وردية' : a.reason === 'startup' ? 'بداية تشغيل' : 'يدوي'} · ${mb(a.size)} ميجا</span><button class="mini-btn" data-bkrestore="${esc(a.key)}">استرجاع</button></div>`).join('')}</div>` : ''}
+      ${autos.length ? `<div class="receipt-lite" style="margin-top:10px">${autos.map((a) => `<div class="rl-row"><span>${when(a.at)} • ${a.reason === 'shift-close' ? 'قفل وردية' : a.reason === 'startup' ? 'بداية تشغيل' : 'يدوي'} • ${mb(a.size)} ميجا</span><button class="mini-btn" data-bkrestore="${esc(a.key)}">استرجاع</button></div>`).join('')}</div>` : ''}
+
+      <h4 class="ex-h" style="margin-top:16px">Google Drive (نسخة احتياطية سحابية)</h4>
+      <p class="pane-hint" style="margin-top:0">اربط حساب Google لرفع/استرجاع نسخة احتياطية من Google Drive (يدوي). لازم Google OAuth Client ID من Google Cloud، وتضيف رابط الموقع ضمن Authorized JavaScript origins.</p>
+      <label class="fld"><span>Google OAuth Client ID</span><input class="input" id="gdClientId" dir="ltr" value="${esc(i.driveClientId || '')}" placeholder="xxxx.apps.googleusercontent.com"></label>
+      <p class="pane-hint">الحساب المتصل: <b>${i.driveEmail ? esc(i.driveEmail) : 'غير متصل'}</b><br>آخر رفع إلى Drive: <b>${when(i.driveLast)}</b></p>
+      <div class="modal-actions" style="justify-content:flex-start;flex-wrap:wrap">
+        <button class="ghost-btn" id="gdSave">حفظ Client ID</button>
+        <button class="ghost-btn" id="gdConnect">ربط Google Drive</button>
+        <button class="pay-btn" id="gdUpload">رفع نسخة إلى Drive</button>
+        <button class="ghost-btn" id="gdList">عرض نسخ Drive</button>
+      </div>
+      <div id="gdListWrap"></div>
     </div>`;
     $('#setPad .set-grid').appendChild(card);
     $('#bkExport').onclick = async () => { const r = await window.webBackup.export(); toast(r.ok ? 'النسخة اتنزلت' : 'مشكلة', !r.ok); renderBackupCard(); };
@@ -742,16 +754,38 @@
       const f = e.target.files[0]; if (!f) return;
       if (!confirm('الاسترجاع هيستبدل كل بيانات الجهاز ده بالنسخة اللي اخترتها. نكمل؟')) { e.target.value = ''; return; }
       const r = await window.webBackup.import(f);
-      if (r.ok) { toast('اتسترجعت النسخة، بيتعاد التحميل'); setTimeout(() => location.reload(), 900); } else toast(r.error, true);
+      if (r.ok) { toast('اتسترجعت النسخة.. هيعاد التشغيل'); setTimeout(() => location.reload(), 900); } else toast(r.error, true);
     };
     $('#bkFolder').onclick = async () => { const r = await window.webBackup.chooseFolder(); toast(r.ok ? 'المجلد اتحدد: ' + r.name : r.error, !r.ok); renderBackupCard(); };
     if ($('#bkAllow')) $('#bkAllow').onclick = async () => { const r = await window.webBackup.allowFolder(); toast(r.ok ? 'تمام' : (r.error || 'مشكلة'), !r.ok); renderBackupCard(); };
     $('#bkNow').onclick = async () => { await window.__autoSnapshot('manual', true); toast('اتعملت نسخة تلقائية'); renderBackupCard(); };
     $$('[data-bkrestore]').forEach((b) => { b.onclick = async () => {
-      if (!confirm('الاسترجاع هيستبدل بيانات الجهاز بالنسخة دي. نكمل؟')) return;
+      if (!confirm('الاسترجاع هيستبدل بيانات الجهاز ده بالنسخة دي. نكمل؟')) return;
       const r = await window.webBackup.restoreAuto(b.dataset.bkrestore);
-      if (r.ok) { toast('اتسترجعت النسخة، بيتعاد التحميل'); setTimeout(() => location.reload(), 900); } else toast(r.error, true);
+      if (r.ok) { toast('اتسترجعت النسخة.. هيعاد التشغيل'); setTimeout(() => location.reload(), 900); } else toast(r.error, true);
     }; });
+
+    $('#gdSave').onclick = () => { window.webBackup.saveDriveClientId($('#gdClientId').value); toast('تم حفظ Client ID'); };
+    $('#gdConnect').onclick = async () => { const r = await window.webBackup.driveConnect(true); toast(r.ok ? 'تم ربط Google Drive' : r.error, !r.ok); if (r.ok) renderBackupCard(); };
+    $('#gdUpload').onclick = async () => {
+      const btn = $('#gdUpload'); btn.disabled = true; btn.textContent = 'جاري الرفع...';
+      const r = await window.webBackup.driveUpload();
+      btn.disabled = false; btn.textContent = 'رفع نسخة إلى Drive';
+      toast(r.ok ? 'تم رفع النسخة إلى Google Drive' : r.error, !r.ok);
+      if (r.ok) renderBackupCard();
+    };
+    $('#gdList').onclick = async () => {
+      const wrap = $('#gdListWrap'); wrap.innerHTML = '<div class="empty-note">جاري التحميل...</div>';
+      const r = await window.webBackup.driveList();
+      if (!r.ok) { wrap.innerHTML = '<div class="danger-box">'+esc(r.error)+'</div>'; return; }
+      const files = r.files || [];
+      wrap.innerHTML = files.length ? '<div class="receipt-lite" style="margin-top:10px">' + files.map((f) => '<div class="rl-row"><span>'+esc(f.name)+' • '+esc((f.createdTime||'').replace('T',' ').slice(0,16))+'</span><button class="mini-btn" data-gdrestore="'+esc(f.id)+'">استرجاع</button></div>').join('') + '</div>' : '<div class="empty-note">لا توجد نسخ على Drive</div>';
+      $$('[data-gdrestore]', wrap).forEach((b) => { b.onclick = async () => {
+        if (!confirm('الاسترجاع من Google Drive هيستبدل بيانات الجهاز ده. نكمل؟')) return;
+        const rr = await window.webBackup.driveRestore(b.dataset.gdrestore);
+        if (rr.ok) { toast('اتسترجعت النسخة.. هيعاد التشغيل'); setTimeout(() => location.reload(), 900); } else toast(rr.error, true);
+      }; });
+    };
   };
 
   const saveSettings = async () => {
