@@ -357,9 +357,7 @@ h1,h2,h3,p{margin:0}
   background:#EDE8DE;color:#A9A292;box-shadow:none;cursor:not-allowed;
 }
 .pay-btn span:last-child{font-variant-numeric:tabular-nums;font-size:15px}
-.ticket-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
-.ticket-actions .ghost-btn{height:42px;font-size:12px;padding:0 8px;white-space:nowrap}
-.ticket-actions #payBtn{grid-column:1/-1;margin-top:2px;height:48px;justify-content:center;font-size:15px}
+.ticket-actions{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px}
 .ghost-btn{
   height:40px;border-radius:11px;
   border:1px solid var(--line);
