@@ -1197,7 +1197,8 @@
         <div class="rtable-head" style="grid-template-columns:.8fr 1.4fr 1fr 1fr"><span>النوع</span><span>البيان</span><span>الطريقة</span><span>المبلغ</span></div>
         ${(rep.moves || []).map((m) => `<div class="rtable-row" style="grid-template-columns:.8fr 1.4fr 1fr 1fr"><span>${esc(KIND_LABEL[m.kind] || m.kind)}</span><span>${esc(m.note || '')}</span><span>${esc(m.method)}</span><span class="n">${fmt(m.amount_cents)}</span></div>`).join('') || '<div class="empty-note">مفيش حركات</div>'}
       </div>
-      <div class="modal-actions"><button class="ghost-btn" data-close>إغلاق</button><button class="pay-btn" onclick="window.print()">طباعة</button></div>`);
+      <div class="modal-actions"><button class="ghost-btn" data-close>إغلاق</button><button class="pay-btn" id="printModalBtn">طباعة</button></div>`);
+    const pb=$('#printModalBtn'); if(pb) pb.onclick=()=>{ document.body.classList.add('print-modal'); window.print(); setTimeout(()=>document.body.classList.remove('print-modal'),300); };
   };
 
   const KIND_LABEL = { sale: 'بيع', collection: 'تحصيل', expense: 'مصروف', withdrawal: 'سحب', deposit: 'إيداع', opening: 'افتتاحي', purchase_payment: 'سداد مورد', refund: 'مرتجع' };
@@ -1431,7 +1432,8 @@
           <div class="rl-row"><span>الكاشير</span><b>${esc(p.user_name || '')}</b></div>
           ${p.note ? `<div class="rl-row"><span>ملاحظة</span><b>${esc(p.note)}</b></div>` : ''}
         </div>
-        <div class="modal-actions"><button class="ghost-btn" data-close>إغلاق</button><button class="pay-btn" onclick="window.print()">طباعة الإيصال</button></div>`);
+        <div class="modal-actions"><button class="ghost-btn" data-close>إغلاق</button><button class="pay-btn" id="printModalBtn">طباعة الإيصال</button></div>`);
+    const pb=$('#printModalBtn'); if(pb) pb.onclick=()=>{ document.body.classList.add('print-modal'); window.print(); setTimeout(()=>document.body.classList.remove('print-modal'),300); };
       reloadData().then(() => { if (state.view === 'customers') renderCustomers(); });
     };
   };
