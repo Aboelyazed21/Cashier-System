@@ -60,7 +60,87 @@
 
   /* ---------- login ---------- */
   const TOKEN_KEY = 'minibra.session';
+  const LAST_EMAIL_KEY = 'minibra.lastEmail';
   const storedToken = () => { try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; } };
+  const storedEmail = () => { try { return localStorage.getItem(LAST_EMAIL_KEY) || ''; } catch (e) { return ''; } };
+
+  const showLogin = async () => {
+    $('#loginScreen').hidden = false;
+    $('#loginErr').textContent = '';
+    $('#loginPass').value = '';
+    const em = $('#loginEmail');
+    if (em && !em.value) em.value = storedEmail();
+    setTimeout(() => (em && em.value ? $('#loginPass') : em).focus(), 30);
+  };
+
+  const doLogin = async (email, password) => {
+    const btn = $('#loginBtn'); const err = $('#loginErr');
+    if (!email || !password) { err.textContent = 'اكتب الإيميل وكلمة السر'; return; }
+    btn.disabled = true; err.textContent = 'جاري تسجيل الدخول...';
+    const remember = $('#loginRemember') ? $('#loginRemember').checked : true;
+    const r = await api('auth.login', { email, password, remember });
+    btn.disabled = false;
+    if (!r.ok) { $('#loginErr').textContent = r.error || 'الإيميل أو كلمة السر غلط'; $('#loginPass').value = ''; return; }
+    err.textContent = '';
+    try {
+      if (r.token) localStorage.setItem(TOKEN_KEY, r.token); else localStorage.removeItem(TOKEN_KEY);
+      localStorage.setItem(LAST_EMAIL_KEY, String(email || '').trim());
+    } catch (e) {}
+    state.user = r.user;
+    $('#loginScreen').hidden = true;
+    await startAuthed();
+  };
+
+  /* ---------- helpers ---------- */
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const money = (cents) => (Math.round(cents || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const qty = (milli) => {
+    const v = (milli || 0) / 1000;
+    return Number.isInteger(v) ? String(v) : String(Math.round(v * 1000) / 1000);
+  };
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const dtime = (iso) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const ddate = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const toast = (msg, bad) => {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.className = 'toast' + (bad ? ' is-bad' : '');
+    t.hidden = false;
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => (t.hidden = true), 2600);
+  };
+
+  const state = {
+    user: null, view: 'cashier', products: [], cats: [], units: [], customers: [],
+    cart: [], priceLevel: 'retail', discount: 0, query: '', cat: 'all',
+    settings: {}, held: [], clientToken: null, pay: { method: 'cash', cash: '', card: '', customer_id: null, pass: '' },
+  };
+
+  let IMAGE_BASE = '';
+  const imgUrl = (img) => {
+    if (!img) return '';
+    if (String(img).startsWith('data:')) return img;
+    if (String(img).startsWith('images/')) return IMAGE_BASE + '/' + String(img).slice(7);
+    return img;
+  };
+  const PLACEHOLDER = '<svg viewBox="0 0 24 24" fill="none"><path d="M12 3.2 20.4 7.6v8.8L12 20.8 3.6 16.4V7.6L12 3.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M3.6 7.6 12 12l8.4-4.4M12 12v8.8" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" opacity=".6"/></svg>';
+  const LEVEL_LABEL = { retail: 'قطاعي', half: 'نصف جملة (قديم)', whole: 'جملة (قديم)' }; // old invoices only
+  const ACTION_LABEL = { 'invoice.create':'فاتورة بيع', 'invoice.cancel':'إلغاء فاتورة', 'product.create':'إضافة منتج', 'product.update':'تعديل منتج', 'product.deactivate':'تعطيل منتج', 'product.activate':'تفعيل منتج', 'discount.override':'موافقة خصم', 'credit.override':'موافقة تجاوز حد ائتماني', 'settings.update':'تعديل إعدادات', 'category.create':'إضافة تصنيف', 'category.update':'تعديل تصنيف', 'category.delete':'حذف تصنيف', 'stock.adjust':'تسوية مخزون', 'customer.create':'إضافة عميل', 'customer.update':'تعديل عميل' };
+  const METHOD_LABEL = { cash: 'كاش', card: 'كارت', credit: 'آجل', mixed: 'مختلط' };
+  const ROLE_LABEL = { admin: 'مدير المحل', cashier: 'كاشير' };
+  const NAV_ROLES = { dashboard: ['admin'], purchases: ['admin'], suppliers: ['admin'], returns: ['admin'],
+    stocktaking: ['admin'], customers: ['admin'], settings: ['admin'], categories: ['admin'],
+    cashier: ['admin', 'cashier'], invoices: ['admin', 'cashier'], products: ['admin', 'cashier'],
+    shifts: ['admin', 'cashier'], cashbox: ['admin'], expenses: ['admin'], reports: ['admin'], audit: ['admin'] };
+  const canSee = (view) => (NAV_ROLES[view] || ['admin']).includes(state.user && state.user.role);
+  const priceOf = (p) => p.retail_price_cents;
+
+  /* ---------- login ---------- */
+  const TOKEN_KEY = 'minibra.session';
+  const LAST_EMAIL_KEY = 'minibra.lastEmail';
+  const storedToken = () => { try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; } };
+  const storedEmail = () => { try { return localStorage.getItem(LAST_EMAIL_KEY) || ''; } catch (e) { return ''; } };
 
   const showLogin = async () => {
     $('#loginScreen').hidden = false;
@@ -380,6 +460,10 @@
         <div class="rc-grand"><span>الإجمالي</span><b>${money(inv.total_cents)} ج.م</b></div>
         <div class="rc-pay"><span>الدفع</span><b>${inv.paid_cash_cents ? 'كاش ' + money(inv.paid_cash_cents) : ''} ${inv.paid_card_cents ? '· كارت ' + money(inv.paid_card_cents) : ''} ${inv.credit_cents ? '· آجل ' + money(inv.credit_cents) : ''}</b></div>
         <div class="rc-foot">شكرًا لتعاملكم معانا</div>
+        <div class="rc-dev-footer" aria-label="CORTX branding">
+          <div class="rc-dev-name">CORTX للبرمجيات</div>
+          <div class="rc-dev-phone" dir="ltr">01067815669</div>
+        </div>
       </div>`;
     setView('receipt');
   };
@@ -593,18 +677,36 @@
   };
 
   /* ---------- customers ---------- */
+  const CTYPE = { craftsman: 'صاحب صنعة / فني', retail: 'عميل عادي', contractor: 'مقاول' };
+  const ctypeLabel = (v) => CTYPE[v] || 'عميل عادي';
   const renderCustomers = async () => {
     const list = await api('customers.list');
     state.customers = list;
+    const active = list.filter((c) => c.is_active !== 0);
+    const filter = (state._custTypeFilter || 'all');
+    const shown = filter === 'all' ? active : active.filter((c) => (c.customer_type || 'retail') === filter);
     $('#custPad').innerHTML = `
-      <div class="mhead"><div><p>${list.length} عميل — حد ائتماني ورصيد مديونية لكل عميل</p></div>
-        <div class="mhead-acts">${window.webExcel ? '<button class="ghost-btn" id="custExport">تصدير Excel</button>' : ''}<button class="ghost-btn" id="newCol">سداد عميل</button><button class="ghost-btn" id="newCust">+ عميل جديد</button></div></div>
+      <div class="mhead"><div><p>${active.length} عميل — حد ائتماني وحد مدينونية لكل عميل</p></div>
+        <div class="mhead-acts">
+          <select class="input" id="custTypeFilter" style="height:34px;max-width:180px">
+            <option value="all"${filter==='all'?' selected':''}>كل الأنواع</option>
+            <option value="craftsman"${filter==='craftsman'?' selected':''}>صاحب صنعة / فني</option>
+            <option value="retail"${filter==='retail'?' selected':''}>عميل عادي</option>
+            <option value="contractor"${filter==='contractor'?' selected':''}>مقاول</option>
+          </select>
+          ${window.webExcel ? '<button class="ghost-btn" id="custExport">تصدير Excel</button>' : ''}<button class="ghost-btn" id="newCol">سداد عميل</button><button class="ghost-btn" id="newCust">+ عميل جديد</button>
+        </div></div>
       <div class="panel">
-        <div class="rtable-head" style="grid-template-columns:1.6fr 1fr 1fr 1fr 1fr .8fr"><span>العميل</span><span>التليفون</span><span>الحد الائتماني</span><span>المديونية</span><span>المتاح</span><span>فواتير</span></div>
-        ${list.map((c) => `<div class="rtable-row" style="grid-template-columns:1.6fr 1fr 1fr 1fr 1fr .8fr">
+        <div class="rtable-head" style="grid-template-columns:1.4fr .9fr .9fr .8fr .8fr .8fr .6fr 1.2fr"><span>العميل</span><span>التليفون</span><span>النوع</span><span>الحد الائتماني</span><span>المديونية</span><span>المتاح</span><span>فواتير</span><span>إجراء</span></div>
+        ${shown.map((c) => `<div class="rtable-row" style="grid-template-columns:1.4fr .9fr .9fr .8fr .8fr .8fr .6fr 1.2fr">
           <span class="strong">${esc(c.name)}</span><span class="n">${esc(c.phone || '')}</span>
+          <span>${esc(ctypeLabel(c.customer_type))}</span>
           <span class="n">${money(c.credit_limit_cents)}</span><span class="n${c.balance_cents > 0 ? ' is-warn' : ''}">${money(c.balance_cents)}</span>
           <span class="n">${money(c.credit_limit_cents - c.balance_cents)}</span><span class="n">${c.invoices_count}</span>
+          <span style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="mini-btn" data-editcust="${c.id}">تعديل</button>
+            <button class="mini-btn danger" data-delcust="${c.id}">حذف</button>
+          </span>
         </div>`).join('') || '<div class="empty-note">مفيش عملاء</div>'}
       </div>`;
   };
@@ -837,7 +939,7 @@
     openModal(`
       <div class="modal-head"><div><h3>فاتورة مشتريات</h3><p>${L.length} صنف · ${money(total)} ج.م</p></div><button class="icon-btn" data-close>×</button></div>
       <label class="fld"><span>المورد</span><select class="input" id="purSup">
-        ${state.suppliers.map((s) => `<option value="${s.id}">${esc(s.name)} — مستحق ${money(s.balance_cents)}</option>`).join('')}</select></label>
+        ${state.suppliers.filter((s)=>s.is_active!==0).map((s) => `<option value="${s.id}">${esc(s.name)} — مستحق ${money(s.balance_cents)}</option>`).join('')}</select></label>
       <div class="fgrid">
         <label class="fld"><span>المنتج</span><select class="input" id="purProd">
           ${state.products.map((p) => `<option value="${p.id}">${esc(p.name)} (${esc(p.sku)})</option>`).join('')}</select></label>
@@ -859,15 +961,20 @@
   const renderSuppliers = async () => {
     const list = await api('suppliers.list');
     state.suppliers = list;
+    const active = list.filter((s) => s.is_active !== 0);
     $('#supPad').innerHTML = `
-      <div class="mhead"><div><p>${list.length} مورد — المستحقات بتتحدث بالمشتريات الآجلة والسداد والمرتجعات</p></div>
+      <div class="mhead"><div><p>${active.length} مورد — المستحقات بتتحدث بالمشتريات الآجلة والسداد والمرتجعات</p></div>
         <div class="mhead-acts"><button class="ghost-btn" id="newSupplier">+ مورد جديد</button></div></div>
       <div class="panel">
-        <div class="rtable-head" style="grid-template-columns:1.8fr 1.2fr 1fr 1fr"><span>المورد</span><span>التليفون</span><span>المستحق</span><span>إجراء</span></div>
-        ${list.map((s) => `<div class="rtable-row" style="grid-template-columns:1.8fr 1.2fr 1fr 1fr">
-          <span class="strong">${esc(s.name)}</span><span class="n">${esc(s.phone || '')}</span>
+        <div class="rtable-head" style="grid-template-columns:1.6fr 1fr 1.2fr .8fr 1.4fr"><span>المورد</span><span>التليفون</span><span>العنوان</span><span>المستحق</span><span>إجراء</span></div>
+        ${active.map((s) => `<div class="rtable-row" style="grid-template-columns:1.6fr 1fr 1.2fr .8fr 1.4fr">
+          <span class="strong">${esc(s.name)}</span><span class="n">${esc(s.phone || '')}</span><span>${esc(s.address || '')}</span>
           <span class="n${s.balance_cents ? ' is-warn' : ''}">${money(s.balance_cents)}</span>
-          <span><button class="mini-btn" data-paysup="${s.id}">سداد</button></span></div>`).join('')}
+          <span style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="mini-btn" data-paysup="${s.id}">سداد</button>
+            <button class="mini-btn" data-editsup="${s.id}">تعديل</button>
+            <button class="mini-btn danger" data-delsup="${s.id}">حذف</button>
+          </span></div>`).join('') || '<div class="empty-note">مفيش موردين</div>'}
       </div>`;
   };
 
@@ -1087,25 +1194,40 @@
     };
   };
 
-  const categoriesModal = (cats) => {
-    openModal(`<div class="modal-head"><div><h3>تصنيفات المصروفات</h3><p>التصنيف المستخدم في مصروفات مش بيتمسح</p></div><button class="icon-btn" data-close>×</button></div>
-      <div class="panel">
-        ${cats.map((c) => `<div class="rtable-row" style="grid-template-columns:1.6fr .7fr .7fr"><span>${esc(c.name)}</span><span class="n">${c.used}</span>
-          <span><button class="mini-btn" data-cdel="${c.id}"${c.used ? ' disabled' : ''}>حذف</button></span></div>`).join('')}
-      </div>
-      <label class="fld" style="margin-top:10px"><span>تصنيف جديد</span><input class="input" id="newCat" placeholder="مثال: حراسة"></label>
-      <div class="pay-err" id="catErr"></div>
-      <div class="modal-actions"><button class="ghost-btn" data-close>إغلاق</button><button class="pay-btn" id="catSave">إضافة</button></div>`);
-    $('#catSave').onclick = async () => {
-      const r = await api('expense_categories.save', { category: { name: $('#newCat').value } });
-      if (!r.ok) { $('#catErr').textContent = r.error; return; }
-      closeModal(); renderExpenses();
+  const categoriesModal = async (cats) => {
+    const render = (list) => {
+      openModal(`<div class="modal-head"><div><h3>تصنيفات المصروفات</h3><p>التصنيف المستخدم في مصروفات مش بيتمسح</p></div><button class="icon-btn" data-close>×</button></div>
+        <div class="panel">
+          ${list.map((c) => `<div class="rtable-row" style="grid-template-columns:1.6fr .7fr .7fr"><span>${esc(c.name)}</span><span class="n">${c.used}</span>
+            <span><button class="mini-btn" data-cdel="${c.id}"${c.used ? ' disabled' : ''}>حذف</button></span></div>`).join('') || '<div class="empty-note">مفيش تصنيفات</div>'}
+        </div>
+        <label class="fld" style="margin-top:10px"><span>تصنيف جديد</span><input class="input" id="newCat" placeholder="مثال: صيانة"></label>
+        <div class="pay-err" id="catErr"></div>
+        <div class="modal-actions"><button class="ghost-btn" data-close>إغلاق</button><button class="pay-btn" id="catSave">إضافة</button></div>`);
+      $('#catSave').onclick = async () => {
+        const name = $('#newCat').value.trim();
+        if (!name) { $('#catErr').textContent = 'اسم التصنيف مطلوب'; return; }
+        const btn = $('#catSave'); if (btn.dataset.busy) return; btn.dataset.busy='1'; btn.disabled=true;
+        const r = await api('expense_categories.save', { category: { name } });
+        if (!r.ok) { delete btn.dataset.busy; btn.disabled=false; $('#catErr').textContent = r.error; return; }
+        const fresh = await api('expenses.categories');
+        state.expenseCats = fresh;
+        render(fresh);
+        // keep expenses page in sync (dropdown etc.)
+        if (state.view === 'expenses') renderExpenses();
+        toast('التصنيف اتضاف');
+      };
+      $$('#modalLayer [data-cdel]').forEach((b) => { b.onclick = async () => {
+        const r = await api('expense_categories.delete', { id: Number(b.dataset.cdel) });
+        if (!r.ok) { $('#catErr').textContent = r.error; return; }
+        const fresh = await api('expenses.categories');
+        state.expenseCats = fresh;
+        render(fresh);
+        if (state.view === 'expenses') renderExpenses();
+        toast('التصنيف اتحذف');
+      }; });
     };
-    $$('[data-cdel]').forEach((b) => { b.onclick = async () => {
-      const r = await api('expense_categories.delete', { id: Number(b.dataset.cdel) });
-      if (!r.ok) { $('#catErr').textContent = r.error; return; }
-      closeModal(); renderExpenses();
-    }; });
+    render(cats || state.expenseCats || []);
   };
 
   /* ---------- reports centre ---------- */
@@ -1365,6 +1487,14 @@
     $('#logoutBtn').addEventListener('click', doLogout);
     const lf = $('#loginForm');
     if (lf) lf.addEventListener('submit', (e) => { e.preventDefault(); doLogin($('#loginEmail').value.trim(), $('#loginPass').value); });
+    const pt = $('#loginPassToggle');
+    if (pt && $('#loginPass')) pt.addEventListener('click', () => {
+      const p = $('#loginPass');
+      const show = p.type === 'password';
+      p.type = show ? 'text' : 'password';
+      pt.textContent = show ? 'إخفاء' : 'إظهار';
+      pt.setAttribute('aria-label', show ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور');
+    });
 
     $('#search').addEventListener('input', (e) => { state.query = e.target.value; renderGrid(); });
     /* barcode scanners type the code and press Enter: an exact barcode / SKU match goes straight into the invoice */
@@ -1440,19 +1570,33 @@
       if (cn) { cancelPrompt(Number(cn.dataset.cancel)); return; }
     });
 
+    document.addEventListener('change', (e) => {
+      if (e.target && e.target.id === 'custTypeFilter') { state._custTypeFilter = e.target.value; renderCustomers(); }
+    });
     document.addEventListener('click', async (e) => {
       const t = e.target;
       if (t.id === 'newProduct') { productForm(null); return; }
       if (t.id === 'newCol' || t.id === 'colBtn') { collectModal(); return; }
       if (t.id === 'newCust') { openModal(`<div class="modal-head"><div><h3>عميل جديد</h3></div><button class="icon-btn" data-close>×</button></div>
-        <label class="fld"><span>الاسم</span><input class="input" id="cName"></label>
-        <label class="fld"><span>التليفون</span><input class="input" id="cPhone"></label>
-        <label class="fld"><span>العنوان</span><input class="input" id="cAddr"></label>
+        <label class="fld"><span>اسم العميل *</span><input class="input" id="cName" required></label>
+        <label class="fld"><span>رقم التليفون *</span><input class="input" id="cPhone" required inputmode="numeric" maxlength="11" placeholder="01xxxxxxxxx"></label>
+        <label class="fld"><span>العنوان *</span><input class="input" id="cAddr" required></label>
+        <label class="fld"><span>نوع العميل *</span><select class="input" id="cType">
+          <option value="">اختر النوع</option>
+          <option value="craftsman">صاحب صنعة / فني</option>
+          <option value="retail">عميل عادي</option>
+          <option value="contractor">مقاول</option>
+        </select></label>
         <label class="fld"><span>الحد الائتماني (ج.م)</span><input class="input" id="cLimit" inputmode="decimal" value="0"></label>
         <div class="pay-err" id="cErr"></div>
         <div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="saveCust">حفظ</button></div>`);
         $('#saveCust').onclick = async () => {
-          const r = await api('customers.save', { customer: { name: $('#cName').value, phone: $('#cPhone').value, address: $('#cAddr').value, credit_limit_cents: Math.round(Number($('#cLimit').value || 0) * 100) } });
+          const payload = { name: $('#cName').value.trim(), phone: $('#cPhone').value.trim(), address: $('#cAddr').value.trim(), customer_type: $('#cType').value, credit_limit_cents: Math.round(Number($('#cLimit').value || 0) * 100) };
+          if (!payload.name) { $('#cErr').textContent = 'اسم العميل مطلوب'; return; }
+          if (!/^\d{11}$/.test(payload.phone)) { $('#cErr').textContent = 'رقم التليفون لازم يكون 11 رقم بالضبط'; return; }
+          if (!payload.address) { $('#cErr').textContent = 'عنوان العميل مطلوب'; return; }
+          if (!payload.customer_type) { $('#cErr').textContent = 'نوع العميل مطلوب'; return; }
+          const r = await api('customers.save', { customer: payload });
           if (!r.ok) { $('#cErr').textContent = r.error; return; }
           closeModal(); state.customers = await api('customers.list'); renderCustomers(); toast('العميل اتحفظ');
         };
@@ -1462,13 +1606,17 @@
       if (t.id === 'newPurchase') { purchaseForm([]); return; }
       if (t.id === 'newSupplier') {
         openModal(`<div class="modal-head"><div><h3>مورد جديد</h3></div><button class="icon-btn" data-close>×</button></div>
-          <label class="fld"><span>الاسم</span><input class="input" id="supName"></label>
-          <label class="fld"><span>التليفون</span><input class="input" id="supPhone"></label>
-          <label class="fld"><span>العنوان</span><input class="input" id="supAddr"></label>
+          <label class="fld"><span>الاسم *</span><input class="input" id="supName" required></label>
+          <label class="fld"><span>رقم التليفون *</span><input class="input" id="supPhone" required inputmode="numeric" maxlength="11" placeholder="01xxxxxxxxx"></label>
+          <label class="fld"><span>العنوان *</span><input class="input" id="supAddr" required></label>
           <div class="pay-err" id="supErr"></div>
           <div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="saveSup">حفظ</button></div>`);
         $('#saveSup').onclick = async () => {
-          const r = await api('suppliers.save', { supplier: { name: $('#supName').value, phone: $('#supPhone').value, address: $('#supAddr').value } });
+          const payload = { name: $('#supName').value.trim(), phone: $('#supPhone').value.trim(), address: $('#supAddr').value.trim() };
+          if (!payload.name) { $('#supErr').textContent = 'اسم المورد مطلوب'; return; }
+          if (!/^\d{11}$/.test(payload.phone)) { $('#supErr').textContent = 'رقم التليفون لازم يكون 11 رقم بالضبط'; return; }
+          if (!payload.address) { $('#supErr').textContent = 'عنوان المورد مطلوب'; return; }
+          const r = await api('suppliers.save', { supplier: payload });
           if (!r.ok) { $('#supErr').textContent = r.error; return; }
           closeModal(); state.suppliers = await api('suppliers.list'); renderSuppliers(); toast('المورد اتحفظ');
         };
@@ -1526,10 +1674,21 @@
       const pdel = t.closest('[data-purdel]');
       if (pdel) { const lines = (state._purLines || []).slice(); lines.splice(Number(pdel.dataset.purdel), 1); purchaseForm(lines); return; }
       if (t.id === 'purSave') {
+        if (t.dataset.busy) return;
         const lines = (state._purLines || []).map((l) => ({ product_id: l.product_id, qty_milli: l.qty_milli, unit_cost_cents: l.unit_cost_cents }));
+        // Auto-add the pending row if the user filled it but forgot to click "إضافة صنف" (BUG-002).
+        if (!lines.length) {
+          const p = state.products.find((x) => x.id === Number($('#purProd') && $('#purProd').value));
+          const q = Math.round(Number($('#purQty') && $('#purQty').value || 0) * 1000);
+          const cost = Math.round(Number($('#purCost') && $('#purCost').value || 0) * 100);
+          if (p && q > 0 && cost >= 0) lines.push({ product_id: p.id, qty_milli: q, unit_cost_cents: cost });
+        }
         if (!lines.length) { $('#purErr').textContent = 'أضف صنف واحد على الأقل'; return; }
+        if (lines.some((l) => l.qty_milli <= 0)) { $('#purErr').textContent = 'الكمية لازم تكون أكبر من صفر'; return; }
+        if (lines.some((l) => l.unit_cost_cents < 0)) { $('#purErr').textContent = 'سعر الشراء لا يمكن أن يكون سالباً'; return; }
+        t.dataset.busy = '1'; t.disabled = true;
         const r = await api('purchases.create', { supplier_id: Number($('#purSup').value), items: lines, pay_method: $('#purMethod').value, paid_cents: Math.round(Number($('#purPaid').value || 0) * 100) });
-        if (!r.ok) { $('#purErr').textContent = r.error; return; }
+        if (!r.ok) { delete t.dataset.busy; t.disabled = false; $('#purErr').textContent = r.error; return; }
         closeModal(); await reloadData(); renderPurchases(); toast('فاتورة المشتريات ' + r.purchase.number + ' اتسجلت');
         return;
       }
@@ -1546,6 +1705,81 @@
           if (!r.ok) { $('#paySupErr').textContent = r.error; return; }
           closeModal(); state.suppliers = await api('suppliers.list'); renderSuppliers(); renderPurchases(); toast('السداد اتسجل');
         };
+        return;
+      }
+      const editsup = t.closest('[data-editsup]');
+      if (editsup) {
+        const sup = state.suppliers.find((s) => s.id === Number(editsup.dataset.editsup));
+        if (!sup) return;
+        openModal(`<div class="modal-head"><div><h3>تعديل مورد</h3></div><button class="icon-btn" data-close>×</button></div>
+          <label class="fld"><span>الاسم *</span><input class="input" id="supName" value="${esc(sup.name)}"></label>
+          <label class="fld"><span>رقم التليفون *</span><input class="input" id="supPhone" value="${esc(sup.phone || '')}" inputmode="numeric" maxlength="11"></label>
+          <label class="fld"><span>العنوان *</span><input class="input" id="supAddr" value="${esc(sup.address || '')}"></label>
+          <div class="pay-err" id="supErr"></div>
+          <div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="saveSup">حفظ</button></div>`);
+        $('#saveSup').onclick = async () => {
+          const payload = { id: sup.id, name: $('#supName').value.trim(), phone: $('#supPhone').value.trim(), address: $('#supAddr').value.trim() };
+          if (!payload.name) { $('#supErr').textContent = 'اسم المورد مطلوب'; return; }
+          if (!/^\d{11}$/.test(payload.phone)) { $('#supErr').textContent = 'رقم التليفون لازم يكون 11 رقم بالضبط'; return; }
+          if (!payload.address) { $('#supErr').textContent = 'عنوان المورد مطلوب'; return; }
+          const r = await api('suppliers.save', { supplier: payload });
+          if (!r.ok) { $('#supErr').textContent = r.error; return; }
+          closeModal(); state.suppliers = await api('suppliers.list'); renderSuppliers(); toast('تم تعديل بيانات المورد');
+        };
+        return;
+      }
+      const delsup = t.closest('[data-delsup]');
+      if (delsup) {
+        const sup = state.suppliers.find((s) => s.id === Number(delsup.dataset.delsup));
+        if (!sup) return;
+        if (Number(sup.balance_cents || 0) > 0) { showErr('لا يمكن حذف المورد لوجود مستحقات مالية.'); return; }
+        const msg = 'سيتم حذف المورد نهائياً لو مفيش معاملات سابقة، أو تعطيله (أرشفة) لو له معاملات. هل تريد المتابعة؟';
+        if (!confirm(msg)) return;
+        const r = await api('suppliers.delete', { id: sup.id });
+        if (!r.ok) { showErr(r.error); return; }
+        state.suppliers = await api('suppliers.list'); renderSuppliers();
+        toast(r.deactivated ? 'تم تعطيل حساب المورد' : 'تم حذف المورد');
+        return;
+      }
+      const editcust = t.closest('[data-editcust]');
+      if (editcust) {
+        const c = state.customers.find((x) => x.id === Number(editcust.dataset.editcust));
+        if (!c) return;
+        const tval = c.customer_type || 'retail';
+        openModal(`<div class="modal-head"><div><h3>تعديل عميل</h3></div><button class="icon-btn" data-close>×</button></div>
+          <label class="fld"><span>اسم العميل *</span><input class="input" id="cName" value="${esc(c.name)}"></label>
+          <label class="fld"><span>رقم التليفون *</span><input class="input" id="cPhone" value="${esc(c.phone || '')}" inputmode="numeric" maxlength="11"></label>
+          <label class="fld"><span>العنوان *</span><input class="input" id="cAddr" value="${esc(c.address || '')}"></label>
+          <label class="fld"><span>نوع العميل *</span><select class="input" id="cType">
+            <option value="craftsman"${tval==='craftsman'?' selected':''}>صاحب صنعة / فني</option>
+            <option value="retail"${tval==='retail'?' selected':''}>عميل عادي</option>
+            <option value="contractor"${tval==='contractor'?' selected':''}>مقاول</option>
+          </select></label>
+          <label class="fld"><span>الحد الائتماني (ج.م)</span><input class="input" id="cLimit" inputmode="decimal" value="${((c.credit_limit_cents||0)/100).toFixed(2)}"></label>
+          <div class="pay-err" id="cErr"></div>
+          <div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="saveCust">حفظ</button></div>`);
+        $('#saveCust').onclick = async () => {
+          const payload = { id: c.id, name: $('#cName').value.trim(), phone: $('#cPhone').value.trim(), address: $('#cAddr').value.trim(), customer_type: $('#cType').value, credit_limit_cents: Math.round(Number($('#cLimit').value || 0) * 100) };
+          if (!payload.name) { $('#cErr').textContent = 'اسم العميل مطلوب'; return; }
+          if (!/^\d{11}$/.test(payload.phone)) { $('#cErr').textContent = 'رقم التليفون لازم يكون 11 رقم بالضبط'; return; }
+          if (!payload.address) { $('#cErr').textContent = 'عنوان العميل مطلوب'; return; }
+          if (!payload.customer_type) { $('#cErr').textContent = 'نوع العميل مطلوب'; return; }
+          const r = await api('customers.save', { customer: payload });
+          if (!r.ok) { $('#cErr').textContent = r.error; return; }
+          closeModal(); state.customers = await api('customers.list'); renderCustomers(); toast('تم تعديل بيانات العميل');
+        };
+        return;
+      }
+      const delcust = t.closest('[data-delcust]');
+      if (delcust) {
+        const c = state.customers.find((x) => x.id === Number(delcust.dataset.delcust));
+        if (!c) return;
+        if (Number(c.balance_cents || 0) > 0) { showErr('لا يمكن حذف العميل لوجود مديونية مستحقة.'); return; }
+        if (!confirm('سيتم حذف العميل نهائياً لو مفيش معاملات سابقة، أو تعطيله (أرشفة) لو له معاملات. هل تريد المتابعة؟')) return;
+        const r = await api('customers.delete', { id: c.id });
+        if (!r.ok) { showErr(r.error); return; }
+        state.customers = await api('customers.list'); renderCustomers();
+        toast(r.deactivated ? 'تم تعطيل حساب العميل' : 'تم حذف العميل');
         return;
       }
       const pret = t.closest('[data-preturn]');

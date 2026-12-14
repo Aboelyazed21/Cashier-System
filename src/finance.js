@@ -199,7 +199,7 @@ function saveExpenseCategory(db, c, user) {
     audit(db, user, 'expense_category.update', 'expense_categories', c.id, JSON.stringify({ old: old.name, new: name }));
     return { ok: true, id: c.id };
   }
-  const dup = db.prepare('SELECT id FROM expense_categories WHERE name=?').get(name);
+  const dup = db.prepare('SELECT id FROM expense_categories WHERE LOWER(TRIM(name))=LOWER(TRIM(?))').get(name);
   if (dup) return { ok: false, error: 'فيه تصنيف بنفس الاسم بالفعل' };
   const info = db.prepare('INSERT INTO expense_categories (name) VALUES (?)').run(name);
   audit(db, user, 'expense_category.create', 'expense_categories', info.lastInsertRowid, JSON.stringify({ name }));

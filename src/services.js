@@ -170,18 +170,47 @@ const listUnits = (db) => db.prepare('SELECT * FROM units WHERE is_active=1 ORDE
 const listCustomers = (db) => db.prepare(`SELECT c.*, (SELECT COUNT(*) FROM invoices i WHERE i.customer_id=c.id AND i.status='committed') invoices_count
   FROM customers c ORDER BY c.name`).all();
 
+const CUSTOMER_TYPES = new Set(['craftsman','retail','contractor']);
 function saveCustomer(db, data, user) {
   const name = String(data.name || '').trim();
+  const phone = String(data.phone || '').trim();
+  const address = String(data.address || '').trim();
+  const customer_type = String(data.customer_type || '').trim();
+  const credit_limit_cents = Math.round(Number(data.credit_limit_cents) || 0);
   if (!name) return { ok: false, error: 'اسم العميل مطلوب' };
-  const vals = [name, data.phone || null, data.address || null, Math.round(data.credit_limit_cents || 0)];
+  if (!phone) return { ok: false, error: 'رقم تليفون العميل مطلوب' };
+  if (!/^\d{11}$/.test(phone)) return { ok: false, error: 'رقم التليفون لازم يكون 11 رقم بالضبط' };
+  if (!address) return { ok: false, error: 'عنوان العميل مطلوب' };
+  if (!CUSTOMER_TYPES.has(customer_type)) return { ok: false, error: 'نوع العميل مطلوب' };
+  if (credit_limit_cents < 0) return { ok: false, error: 'الحد الائتماني لازم يكون صفر أو أكبر' };
+  const vals = [name, phone, address, customer_type, credit_limit_cents];
   if (data.id) {
-    db.prepare('UPDATE customers SET name=?, phone=?, address=?, credit_limit_cents=? WHERE id=?').run(...vals, data.id);
-    audit(db, user, 'customer.update', 'customer', data.id, { name });
+    const ex = db.prepare('SELECT * FROM customers WHERE id=?').get(data.id);
+    if (!ex) return { ok: false, error: 'العميل غير موجود' };
+    db.prepare('UPDATE customers SET name=?, phone=?, address=?, customer_type=?, credit_limit_cents=? WHERE id=?').run(...vals, data.id);
+    audit(db, user, 'customer.update', 'customer', data.id, { before: { name: ex.name, phone: ex.phone, address: ex.address, customer_type: ex.customer_type, credit_limit_cents: ex.credit_limit_cents }, after: { name, phone, address, customer_type, credit_limit_cents } });
     return { ok: true, id: data.id };
   }
-  const info = db.prepare('INSERT INTO customers (name, phone, address, credit_limit_cents, created_at) VALUES (?,?,?,?,?)').run(...vals, now());
-  audit(db, user, 'customer.create', 'customer', info.lastInsertRowid, { name });
+  const info = db.prepare('INSERT INTO customers (name, phone, address, customer_type, credit_limit_cents, created_at) VALUES (?,?,?,?,?,?)').run(...vals, now());
+  audit(db, user, 'customer.create', 'customer', info.lastInsertRowid, { name, phone, address, customer_type });
   return { ok: true, id: info.lastInsertRowid };
+}
+
+function deleteCustomer(db, { id }, user) {
+  const c = db.prepare('SELECT * FROM customers WHERE id=?').get(id);
+  if (!c) return { ok: false, error: 'العميل غير موجود' };
+  if (Number(c.balance_cents || 0) > 0) return { ok: false, error: 'لا يمكن حذف العميل لوجود مديونية مستحقة.' };
+  const hasHistory = db.prepare("SELECT 1 FROM invoices WHERE customer_id=? LIMIT 1").get(id)
+    || db.prepare("SELECT 1 FROM payments WHERE customer_id=? LIMIT 1").get(id)
+    || db.prepare("SELECT 1 FROM sale_returns WHERE customer_id=? LIMIT 1").get(id);
+  if (hasHistory) {
+    db.prepare('UPDATE customers SET is_active=0 WHERE id=?').run(id);
+    audit(db, user, 'customer.deactivate', 'customer', id, { name: c.name });
+    return { ok: true, deactivated: true };
+  }
+  db.prepare('DELETE FROM customers WHERE id=?').run(id);
+  audit(db, user, 'customer.delete', 'customer', id, { name: c.name });
+  return { ok: true, deleted: true };
 }
 
 const listSuppliers = (db) => db.prepare('SELECT * FROM suppliers ORDER BY name').all();
@@ -478,21 +507,52 @@ function nextNumber(db, table, prefix) {
 
 function saveSupplier(db, data, user) {
   const name = String(data.name || '').trim();
+  const phone = String(data.phone || '').trim();
+  const address = String(data.address || '').trim();
   if (!name) return { ok: false, error: 'اسم المورد مطلوب' };
-  const vals = [name, data.phone || null, data.address || null];
+  if (!phone) return { ok: false, error: 'رقم تليفون المورد مطلوب' };
+  if (!/^\d{11}$/.test(phone)) return { ok: false, error: 'رقم التليفون لازم يكون 11 رقم بالضبط' };
+  if (!address) return { ok: false, error: 'عنوان المورد مطلوب' };
+  const vals = [name, phone, address];
   if (data.id) {
+    const ex = db.prepare('SELECT * FROM suppliers WHERE id=?').get(data.id);
+    if (!ex) return { ok: false, error: 'المورد غير موجود' };
     db.prepare('UPDATE suppliers SET name=?, phone=?, address=? WHERE id=?').run(...vals, data.id);
-    audit(db, user, 'supplier.update', 'supplier', data.id, { name });
+    audit(db, user, 'supplier.update', 'supplier', data.id, { before: { name: ex.name, phone: ex.phone, address: ex.address }, after: { name, phone, address } });
     return { ok: true, id: data.id };
   }
   const info = db.prepare('INSERT INTO suppliers (name, phone, address, created_at) VALUES (?,?,?,?)').run(...vals, now());
-  audit(db, user, 'supplier.create', 'supplier', info.lastInsertRowid, { name });
+  audit(db, user, 'supplier.create', 'supplier', info.lastInsertRowid, { name, phone, address });
   return { ok: true, id: info.lastInsertRowid };
 }
 
+function deleteSupplier(db, { id }, user) {
+  const sup = db.prepare('SELECT * FROM suppliers WHERE id=?').get(id);
+  if (!sup) return { ok: false, error: 'المورد غير موجود' };
+  if (Number(sup.balance_cents || 0) > 0) return { ok: false, error: 'لا يمكن حذف المورد لوجود مستحقات مالية.' };
+  const hasHistory = db.prepare('SELECT 1 FROM purchases WHERE supplier_id=? LIMIT 1').get(id)
+    || db.prepare('SELECT 1 FROM supplier_payments WHERE supplier_id=? LIMIT 1').get(id)
+    || db.prepare('SELECT 1 FROM purchase_returns WHERE supplier_id=? LIMIT 1').get(id);
+  if (hasHistory) {
+    db.prepare('UPDATE suppliers SET is_active=0 WHERE id=?').run(id);
+    audit(db, user, 'supplier.deactivate', 'supplier', id, { name: sup.name });
+    return { ok: true, deactivated: true };
+  }
+  db.prepare('DELETE FROM suppliers WHERE id=?').run(id);
+  audit(db, user, 'supplier.delete', 'supplier', id, { name: sup.name });
+  return { ok: true, deleted: true };
+}
+
 function commitPurchase(db, payload, user) {
-  const items = (payload.items || []).filter((i) => i.product_id && i.qty_milli > 0);
-  if (!items.length) return { ok: false, error: 'فاتورة المشتريات فاضية' };
+  const rawItems = (payload.items || []);
+  if (!rawItems.length) return { ok: false, error: 'فاتورة المشتريات فاضية' };
+  const items = rawItems.map((i) => ({
+    product_id: Number(i.product_id),
+    qty_milli: Math.round(Number(i.qty_milli) || 0),
+    unit_cost_cents: Math.round(Number(i.unit_cost_cents) || 0),
+  }));
+  if (items.some((i) => !i.product_id || i.qty_milli <= 0)) return { ok: false, error: 'كل صنف لازم يكون له منتج وكمية أكبر من صفر' };
+  if (items.some((i) => i.unit_cost_cents < 0)) return { ok: false, error: 'سعر الشراء لا يمكن أن يكون سالباً' };
   const supplier = db.prepare('SELECT * FROM suppliers WHERE id=?').get(payload.supplier_id);
   if (!supplier) return { ok: false, error: 'اختار المورد' };
   const method = ['cash', 'credit', 'partial'].includes(payload.pay_method) ? payload.pay_method : 'cash';
@@ -669,6 +729,7 @@ const listStocktakes = (db) => db.prepare(`SELECT s.*, u.name AS user_name, a.na
   FROM stocktakes s LEFT JOIN users u ON u.id=s.user_id LEFT JOIN users a ON a.id=s.approved_by ORDER BY s.id DESC LIMIT 100`).all();
 
 module.exports.saveSupplier = saveSupplier;
+module.exports.deleteSupplier = deleteSupplier;
 module.exports.commitPurchase = commitPurchase;
 module.exports.getPurchase = getPurchase;
 module.exports.listPurchases = listPurchases;

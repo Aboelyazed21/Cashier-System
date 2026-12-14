@@ -25,6 +25,7 @@ function open(file) {
   db.exec(fs.readFileSync(SCHEMA, 'utf8'));
   migrateAccounts(db);
   dropWholesalePrices(db);
+  migrateCustomerType(db);
   seed(db);
   syncAccountNames(db);
   return db;
@@ -48,6 +49,14 @@ function dropWholesalePrices(db) {
   const cols = db.prepare("SELECT name FROM pragma_table_info('products')").all().map((c) => c.name);
   for (const c of ['half_wholesale_cents', 'wholesale_cents']) {
     if (cols.includes(c)) db.exec('ALTER TABLE products DROP COLUMN ' + c);
+  }
+}
+
+/* BUG-004: add customer classification. Existing rows default to retail (عميل عادي). */
+function migrateCustomerType(db) {
+  const cols = db.prepare("SELECT name FROM pragma_table_info('customers')").all().map((c) => c.name);
+  if (!cols.includes('customer_type')) {
+    db.exec("ALTER TABLE customers ADD COLUMN customer_type TEXT NOT NULL DEFAULT 'retail' CHECK (customer_type IN ('craftsman','retail','contractor'))");
   }
 }
 
@@ -162,11 +171,11 @@ function seed(db) {
       insMove.run(id, stock, cost, 'opening', 'رصيد افتتاحي', now());
     }
 
-    const cust = db.prepare('INSERT INTO customers (name, phone, address, credit_limit_cents, balance_cents, created_at) VALUES (?,?,?,?,?,?)');
-    cust.run('ورشة الحاج سيد', '0100 555 1212', 'شارع الوليدية، أسيوط', 500000, 145000, now());
-    cust.run('مقاول محمد الديب', '0111 222 8899', 'الأربعين، أسيوط', 300000, 89000, now());
-    cust.run('عم مصطفى النجار', '0122 333 4411', 'شارع النميس', 200000, 32000, now());
-    cust.run('ورشة الأمل', '0106 777 3322', 'الغنايم', 150000, 0, now());
+    const cust = db.prepare('INSERT INTO customers (name, phone, address, customer_type, credit_limit_cents, balance_cents, created_at) VALUES (?,?,?,?,?,?,?)');
+    cust.run('ورشة الحاج سيد', '01005551212', 'شارع الوليدية، أسيوط', 'craftsman', 500000, 145000, now());
+    cust.run('مقاول محمد الديب', '01112228899', 'الأربعين، أسيوط', 'contractor', 300000, 89000, now());
+    cust.run('عم مصطفى النجار', '01223334411', 'شارع النميس', 'craftsman', 200000, 32000, now());
+    cust.run('ورشة الأمل', '01067773322', 'المنفلوط', 'retail', 150000, 0, now());
 
     const sup = db.prepare('INSERT INTO suppliers (name, phone, address, balance_cents, created_at) VALUES (?,?,?,?,?)');
     sup.run('شركة ستانلي — أسيوط', '088 222 3344', 'أسيوط', 1840000, now());

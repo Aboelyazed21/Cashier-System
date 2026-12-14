@@ -20,7 +20,7 @@ function build(db, opts = {}) {
     'settings.update', 'dashboard.get',
     'products.save', 'products.setActive', 'products.adjustStock', 'products.movements',
     'categories.save', 'categories.delete', 'customers.save',
-    'suppliers.save', 'suppliers.pay', 'suppliers.list',
+    'suppliers.save', 'suppliers.pay', 'suppliers.list', 'suppliers.delete',
     'purchases.list', 'purchases.get', 'purchases.create', 'purchases.return', 'purchases.returns',
     'returns.sale.create', 'exchange.create', 'products.import', 'stocktakes.list', 'stocktakes.create',
     'images.save', 'images.remove',
@@ -80,9 +80,11 @@ function build(db, opts = {}) {
 
     'customers.list': () => S.listCustomers(db),
     'customers.save': (p) => S.saveCustomer(db, p.customer || {}, need()),
+    'customers.delete': (p) => S.deleteCustomer(db, p || {}, need()),
     'suppliers.list': () => S.listSuppliers(db),
 
     'suppliers.save': (p) => S.saveSupplier(db, p.supplier || {}, need()),
+    'suppliers.delete': (p) => S.deleteSupplier(db, p || {}, need()),
     'suppliers.pay': (p) => S.paySupplier(db, p, need()),
     'purchases.list': () => S.listPurchases(db),
     'purchases.get': (p) => S.getPurchase(db, p.id),

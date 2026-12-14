@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS customers (
   name               TEXT NOT NULL,
   phone              TEXT,
   address            TEXT,
+  customer_type      TEXT NOT NULL DEFAULT 'retail' CHECK (customer_type IN ('craftsman','retail','contractor')),
   credit_limit_cents INTEGER NOT NULL DEFAULT 0,
   balance_cents      INTEGER NOT NULL DEFAULT 0,
   is_active          INTEGER NOT NULL DEFAULT 1,
