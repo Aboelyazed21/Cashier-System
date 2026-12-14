@@ -158,7 +158,7 @@ h1,h2,h3,p{margin:0}
 .views{flex:1;min-height:0;position:relative;overflow:hidden}
 .view{display:none;height:100%}
 .view.is-active{display:flex;flex-direction:column;min-height:0;overflow:hidden}
-.view-pad{padding:22px;overflow-y:scroll;overflow-x:hidden;display:flex;flex-direction:column;gap:16px;flex:1;min-height:0;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-gutter:stable}
+.view-pad{padding:22px;overflow-y:auto !important;overflow-x:hidden !important;display:block !important;flex:1 1 auto;min-height:0;height:100%;max-height:100%;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;box-sizing:border-box}
 
 /* ===== categories ===== */
 .catbar{
@@ -1240,7 +1240,8 @@ body:has(.modal-layer:not([hidden])) .backup-banner{display:none!important}
   scrollbar-width: thin;
   scrollbar-color: #B8B1A3 #F3EFE8;
 }
-.view-pad{overflow-y:scroll !important; scrollbar-gutter:stable;}
+.view-pad{overflow-y:auto !important; scrollbar-gutter:stable;}
+.view-pad > * + *{margin-top:16px;}
 .ticket-body,.pgrid-wrap{overflow-y:scroll !important;}
 .view-pad::-webkit-scrollbar,.ticket-body::-webkit-scrollbar,.pgrid-wrap::-webkit-scrollbar,.modal::-webkit-scrollbar,.modal-body::-webkit-scrollbar,.modal-layer::-webkit-scrollbar,.stk-list::-webkit-scrollbar,.panel::-webkit-scrollbar,.perm-wrap::-webkit-scrollbar,.rl-rows::-webkit-scrollbar{
   width: 10px; height: 10px;
