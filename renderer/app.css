@@ -1329,3 +1329,34 @@ body:has(.modal-layer:not([hidden])) .view-pad{overflow:hidden}
   .login-side{display:none}
   .login-main{padding:28px 16px}
 }
+
+/* ===== batch 4: a dialog that is a printed document (the collection receipt) ===== */
+/* Until now printing from a dialog printed the page behind it: the print sheet hides #modalLayer
+   and every dialog lived inside it. A dialog marked .print-doc now prints as the document itself —
+   the app is hidden, the dialog becomes the page, its header and buttons do not print. */
+@media print{
+  /* the dialog lives inside .main, so hide the shell around it instead of the whole app */
+  body:has(.modal-layer:not([hidden])) .app,
+  body:has(.modal-layer:not([hidden])) .main{display:block!important;height:auto!important;overflow:visible!important;background:#fff!important}
+  body:has(.modal-layer:not([hidden])) .rail,
+  body:has(.modal-layer:not([hidden])) .topbar,
+  body:has(.modal-layer:not([hidden])) .pos-row,
+  body:has(.modal-layer:not([hidden])) .view{display:none!important}
+  /* the 80mm receipt block above hides #modalLayer; a printed document has to win that back */
+  body:has(.modal-layer:not([hidden])) #modalLayer{display:block!important;position:static!important;inset:auto!important;
+    padding:0!important;background:none!important;backdrop-filter:none!important}
+  body:has(.modal-layer:not([hidden])) .modal-layer{position:static!important;inset:auto!important;display:block!important;
+    padding:0!important;background:none!important;backdrop-filter:none!important;animation:none!important}
+  body:has(.modal-layer:not([hidden])) .modal{display:block!important;width:80mm!important;max-width:80mm!important;
+    max-height:none!important;margin:0 auto!important;padding:0!important;border:0!important;border-radius:0!important;
+    box-shadow:none!important;overflow:visible!important;background:#fff!important}
+  body:has(.modal-layer:not([hidden])) .modal-head{display:none!important}
+  body:has(.modal-layer:not([hidden])) .modal-body{overflow:visible!important;max-height:none!important;padding:0!important;margin:0!important}
+  body:has(.modal-layer:not([hidden])) .modal-actions,
+  body:has(.modal-layer:not([hidden])) .pay-err{display:none!important}
+  .receipt-lite.print-doc{border:0!important;background:#fff!important;padding:0!important}
+  .receipt-lite.print-doc .rc-shop h4{font-size:12.5pt}
+  .receipt-lite.print-doc .rc-shop p{font-size:8.5pt;color:#333}
+  .receipt-lite.print-doc .rl-row{font-size:10pt;border-bottom:1px dotted #ddd}
+  .receipt-lite.print-doc .rc-brand{margin-top:12px}
+}

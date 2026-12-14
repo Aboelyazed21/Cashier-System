@@ -394,6 +394,11 @@
     if (!st) { st = document.createElement('style'); st.id = 'rcPage'; document.head.appendChild(st); }
     st.textContent = '@page{size:80mm 297mm;margin:0}';
   };
+  /* The software house line that closes every printed document. One definition, used by every
+     receipt renderer, so no print path can drift from it. */
+  const BRAND_LINES = ['CORTX للبرمجيات', '01067815669'];
+  const receiptBrand = (id) => `<div class="rc-brand"${id ? ` id="${id}"` : ''}><span>${BRAND_LINES[0]}</span><span dir="ltr">${BRAND_LINES[1]}</span></div>`;
+
   const showReceipt = (inv) => {
     setPageSize(true);
     const shop = state.settings;
@@ -413,7 +418,7 @@
         <div class="rc-grand"><span>الإجمالي</span><b>${money(inv.total_cents)} ج.م</b></div>
         <div class="rc-pay"><span>الدفع</span><b>${inv.paid_cash_cents ? 'كاش ' + money(inv.paid_cash_cents) : ''} ${inv.paid_card_cents ? '· كارت ' + money(inv.paid_card_cents) : ''} ${inv.credit_cents ? '· آجل ' + money(inv.credit_cents) : ''}</b></div>
         <div class="rc-foot">شكرًا لتعاملكم معانا</div>
-        <div class="rc-brand" id="receiptBrand"><span>CORTX للبرمجيات</span><span dir="ltr">01067815669</span></div>
+        ${receiptBrand('receiptBrand')}
       </div>`;
     setView('receipt');
   };
@@ -1550,13 +1555,19 @@
       if (!r.ok) { $('#colErr').textContent = r.error; return; }
       closeModal();
       const p = r.payment;
+      const shop = state.settings;
       openModal(`<div class="modal-head"><div><h3>إيصال تحصيل ${esc(p.number)}</h3><p>${esc(p.customer_name)} — ${dtime(p.created_at)}</p></div><button class="icon-btn" data-close>×</button></div>
-        <div class="receipt-lite">
+        <div class="receipt-lite print-doc" id="collectReceipt">
+          <div class="rc-shop"><h4>${esc(shop.store_name || '')}</h4><p>${esc(shop.store_address || '')}<br>ت: ${esc(shop.store_phone || '')}</p></div>
+          <div class="rl-row"><span>إيصال تحصيل</span><b>${esc(p.number)}</b></div>
+          <div class="rl-row"><span>التاريخ</span><b>${dtime(p.created_at)}</b></div>
+          <div class="rl-row"><span>العميل</span><b>${esc(p.customer_name || '')}</b></div>
           <div class="rl-row"><span>المبلغ المحصل</span><b>${fmt(p.amount_cents)} ج.م</b></div>
           <div class="rl-row"><span>طريقة الدفع</span><b>${esc(p.method === 'cash' ? 'نقدي' : p.method === 'card' ? 'كارت' : 'محفظة')}</b></div>
           <div class="rl-row"><span>المتبقي على العميل</span><b>${fmt(r.balance_cents)} ج.م</b></div>
           <div class="rl-row"><span>الكاشير</span><b>${esc(p.user_name || '')}</b></div>
           ${p.note ? `<div class="rl-row"><span>ملاحظة</span><b>${esc(p.note)}</b></div>` : ''}
+          ${receiptBrand('collectBrand')}
         </div>
         <div class="modal-actions"><button class="ghost-btn" data-close>إغلاق</button><button class="pay-btn" id="printModalBtn">طباعة الإيصال</button></div>`);
     const pb=$('#printModalBtn'); if(pb) pb.onclick=()=>{ document.body.classList.add('print-modal'); window.print(); setTimeout(()=>document.body.classList.remove('print-modal'),300); };
