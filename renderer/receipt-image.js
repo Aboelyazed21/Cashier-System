@@ -60,6 +60,7 @@
       pay: { label: 'الدفع', value: pay.join(' · ') || '—' },
       foot: 'شكرًا لتعاملكم معانا',
       brand: [String(brand[0] || ''), String(brand[1] || '')],
+      barcode: { value: String((inv && inv.number) || '') },
     };
   }
 
@@ -92,7 +93,47 @@
       pay: { label: 'المتبقي على العميل', value: money(balanceCents) + ' ج.م' },
       foot: 'شكرًا لتعاملكم معانا',
       brand: [String(brand[0] || ''), String(brand[1] || '')],
+      barcode: { value: String(p.number || '') },
     };
+  }
+
+  /* Code 128 set B, as the width of each bar/space in modules. Every symbol is six elements adding up
+     to 11 modules, except the stop symbol which is seven adding up to 13. The barcode on the receipt is
+     drawn from this table straight into the same bitmap the printer receives, so it cannot be lost by
+     a font or a code page the way Arabic text would be. */
+  const C128 = ['212222', '222122', '222221', '121223', '121322', '131222', '122213', '122312', '132212', '221213',
+    '221312', '231212', '112232', '122132', '122231', '113222', '123122', '123221', '223211', '221132',
+    '221231', '213212', '223112', '312131', '311222', '321122', '321221', '312212', '322112', '322211',
+    '212123', '212321', '232121', '111323', '131123', '131321', '112313', '132113', '132311', '211313',
+    '231113', '231311', '112133', '112331', '132131', '113123', '113321', '133121', '313121', '211331',
+    '231131', '213113', '213311', '213131', '311123', '311321', '331121', '312113', '312311', '332111',
+    '314111', '221411', '431111', '111224', '111422', '121124', '121421', '141122', '141221', '112214',
+    '112412', '122114', '122411', '142112', '142211', '241211', '221114', '413111', '241112', '134111',
+    '111242', '121142', '121241', '114212', '124112', '124211', '411212', '421112', '421211', '212141',
+    '214121', '412121', '111143', '111341', '131141', '114113', '114311', '411113', '411311', '113141',
+    '114131', '311141', '411131', '211412', '211214', '211232', '2331112'];
+  const C128_START_B = 104, C128_STOP = 106;
+
+  /* Code 128B: start, one symbol per character, a modulo-103 checksum, then stop. Returns the module
+     bits (1 = bar) and how many modules wide the symbol is. */
+  function code128b(text) {
+    const chars = Array.from(String(text));
+    const values = [C128_START_B];
+    for (const ch of chars) {
+      const code = ch.charCodeAt(0);
+      if (code < 32 || code > 126) throw new Error('Code 128B cannot encode ' + JSON.stringify(ch));
+      values.push(code - 32);
+    }
+    let sum = C128_START_B;
+    values.slice(1).forEach((v, i) => { sum += v * (i + 1); });
+    values.push(sum % 103);
+    values.push(C128_STOP);
+    let bits = '';
+    for (const v of values) {
+      const pat = C128[v];
+      for (let i = 0; i < pat.length; i++) bits += (i % 2 === 0 ? '1' : '0').repeat(Number(pat[i]));
+    }
+    return { bits, modules: bits.length, values };
   }
 
   /* Draw the model at exactly `width` dots. Every measurement is a fraction of the width, so 384 and
@@ -178,6 +219,31 @@
     row(model.grand.label, model.grand.value, 17, 700, 3);
     row(model.pay.label, model.pay.value, 12.5, 400, 8);
     center(model.foot, 12.5, 400, 8);
+    /* The barcode sits above the brand line, with the number printed underneath it, both inside the
+       same bitmap. Module width is computed from the paper: never below 2 dots, with 10 modules of
+       quiet zone on each side, so it stays scannable on 80mm paper at 203dpi. */
+    if (model.barcode && model.barcode.value) push((c) => {
+      const value = String(model.barcode.value);
+      const sym = code128b(value);
+      const quiet = 10;
+      const modules = sym.modules + quiet * 2;
+      const module = Math.max(2, Math.min(6, Math.floor((W - pad * 2) / modules)));
+      const barH = Math.round(46 * k);
+      const startX = Math.round((W - (sym.modules + quiet * 2) * module) / 2) + quiet * module;
+      let x = startX;
+      for (const bit of sym.bits) {
+        if (bit === '1') c.fillRect(x, Math.round(y), module, barH);
+        x += module;
+      }
+      /* the digits sit clear of the bars: an alphabetic baseline 16 dots below them leaves room for
+         the cap height, so nothing overlaps and the barcode keeps its own white space */
+      y += barH + Math.round(16 * k);
+      c.font = font(13, 400);
+      c.textAlign = 'center';
+      c.direction = 'ltr';
+      c.fillText(value, W / 2, y);
+      y += Math.round(13 * k * 1.35) + Math.round(8 * k);
+    });
     rule(6);
     center(model.brand[0], 12, 700, 0);
     push((c) => {
@@ -208,7 +274,7 @@
     return { canvas, width: W, height };
   }
 
-  const api = { buildReceiptModel, buildCollectModel, renderReceipt, WIDTHS, money, stamp };
+  const api = { buildReceiptModel, buildCollectModel, renderReceipt, code128b, C128, WIDTHS, money, stamp };
   root.ReceiptImage = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
