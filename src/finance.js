@@ -530,12 +530,18 @@ function report(db, key, f = {}) {
 function listAudit(db, f = {}) {
   const rows = db.prepare(`SELECT a.*, u.name AS user_name FROM audit_log a LEFT JOIN users u ON u.id=a.user_id
     WHERE ($from='' OR a.created_at >= $from) AND ($to='' OR a.created_at <= $to)
+      AND ($user='' OR a.user_id = $user)
+      AND ($action='' OR a.action = $action)
       AND ($q='' OR a.action LIKE '%'||$q||'%' OR COALESCE(a.entity,'') LIKE '%'||$q||'%'
            OR COALESCE(u.name,'') LIKE '%'||$q||'%' OR COALESCE(a.details,'') LIKE '%'||$q||'%')
-    ORDER BY a.id DESC LIMIT 800`).all({ from: f.from || '', to: f.to || '', q: f.q || '' });
+    ORDER BY a.id DESC LIMIT 800`).all({ from: f.from || '', to: f.to || '', q: f.q || '', user: f.user ? Number(f.user) : '', action: f.action || '' });
   /* details_obj is the payload as an object, so the screen never parses JSON itself and a
      double-encoded legacy row reads the same as a new one. `details` stays as the raw column. */
-  return { ok: true, rows: rows.map((r) => ({ ...r, details_obj: S.parseDetails(r.details) })) };
+  /* the filter bar needs to know what it can offer: the people who have rows, and the actions that
+     exist in the log, each with its own count */
+  const users = db.prepare(`SELECT u.id, u.name, COUNT(a.id) n FROM audit_log a JOIN users u ON u.id=a.user_id GROUP BY u.id ORDER BY u.name`).all();
+  const actions = db.prepare(`SELECT a.action, COUNT(*) n FROM audit_log a GROUP BY a.action ORDER BY n DESC`).all();
+  return { ok: true, rows: rows.map((r) => ({ ...r, details_obj: S.parseDetails(r.details) })), users, actions };
 }
 
 module.exports = {

@@ -795,63 +795,196 @@
     return v && typeof v === 'object' ? v : (v == null ? null : { text: String(v) });
   };
   const actionLabel = (a) => ACTION_LABEL[a.action] || String(a.action || '').replace(/[._]/g, ' ');
-  const detailValue = (k, v) => {
+  /* ---- audit text -------------------------------------------------------------------------
+     Every row is a sentence a shop owner can read, and the expanded panel shows labelled fields.
+     Raw JSON never reaches the screen: objects are walked into their fields, and an old row that
+     only carries free text shows that text. Numbers use the same Egyptian formatting as the rest of
+     the app (1,234.50). */
+  const AK = {
+    name: 'الاسم', phone: 'التليفون', address: 'العنوان', customer_type: 'نوع العميل', credit_limit_cents: 'حد الائتمان',
+    email: 'الإيميل', role: 'الصلاحية', password: 'كلمة السر', amount_cents: 'المبلغ', method: 'طريقة الدفع',
+    note: 'ملاحظة', reason: 'السبب', number: 'الفاتورة', total: 'الإجمالي', discount: 'الخصم', limit: 'الحد المسموح',
+    credit: 'الآجل', paid: 'المدفوع', opening_cash_cents: 'الرصيد الافتتاحي', expected: 'المتوقع', counted: 'المعدود',
+    difference: 'الفرق', qty_milli: 'الكمية', from_milli: 'الكمية قبل', to_milli: 'الكمية بعد', delta_milli: 'الفرق',
+    approved_by: 'الموافقة', prices: 'الأسعار', sku: 'الكود', category: 'التصنيف', supplier: 'المورد',
+    customer: 'العميل', product: 'المنتج', imported: 'اللي اتضاف', updated: 'اللي اتحدث', skipped: 'اللي اتخطى',
+    created: 'جديد', errors: 'أخطاء', conditions: 'حالة الأصناف', condition: 'الحالة', old: 'قبل', new: 'بعد',
+    before: 'قبل', after: 'بعد', value: 'القيمة', key: 'الإعداد', kind: 'النوع', text: 'ملاحظة',
+    items: 'عدد الأصناف', shift: 'الوردية', user: 'المستخدم', balance_cents: 'الرصيد', spent_at: 'التاريخ',
+    store_name: 'اسم المحل', store_phone: 'تليفون المحل', store_address: 'عنوان المحل', vat_enabled: 'الضريبة',
+    vat_percent: 'نسبة الضريبة', stagnant_days: 'أيام الركود', max_discount_percent: 'أقصى نسبة خصم',
+    max_discount_amount_cents: 'أقصى مبلغ خصم', allow_negative_stock: 'البيع بالسالب', invoice_prefix: 'بادئة الفواتير',
+    idle_logout_minutes: 'الخروج التلقائي', lockout_enabled: 'قفل الحساب', receipt_width_dots: 'عرض الإيصال',
+    currency: 'العملة', parent_id: 'التصنيف الأب', price_level: 'مستوى السعر', stock_milli: 'المخزون',
+  };
+  const METHOD_TEXT = { cash: 'نقدي', card: 'كارت', credit: 'آجل', wallet: 'محفظة', mixed: 'مختلط' };
+  const CTYPE_TEXT = { craftsman: 'صاحب صنعة', retail: 'عميل عادي', contractor: 'مقاول' };
+  const ROLE_TEXT = { admin: 'مدير المحل', cashier: 'كاشير' };
+  const valText = (k, v) => {
     if (v === null || v === undefined || v === '') return '—';
-    if (typeof v === 'object') return JSON.stringify(v);
+    if (typeof v === 'object') return '';
     if (/_cents$/.test(k) && !isNaN(Number(v))) return money(Number(v)) + ' ج.م';
     if (/_milli$/.test(k) && !isNaN(Number(v))) return qty(Number(v));
-    if (k === 'method' && METHOD_LABEL[v]) return METHOD_LABEL[v];
+    if (k === 'method') return METHOD_TEXT[v] || v;
+    if (k === 'customer_type') return CTYPE_TEXT[v] || v;
+    if (k === 'role') return ROLE_TEXT[v] || v;
+    if (k === 'vat_enabled' || k === 'allow_negative_stock' || k === 'lockout_enabled') return String(v) === '1' ? 'مفعّل' : 'مقفول';
+    if (k === 'prices' && Array.isArray(v)) return v.map((x) => money(Number(x)) + ' ج.م').join(' / ');
+    if (k === 'conditions' && Array.isArray(v)) return v.length + ' صنف';
+    if (k === 'spent_at' || k === 'created_at') return String(v).slice(0, 10);
     return String(v);
   };
-  const detailPairs = (a) => {
-    const d = auditObj(a);
-    if (!d) return [];
-    return Object.entries(d).map(([k, v]) => ({ key: k, label: DETAIL_KEY_LABEL[k] || k.replace(/_/g, ' '), value: detailValue(k, v) }));
+  const moneyT = (v) => (v === null || v === undefined || v === '' ? '' : money(Number(v)) + ' ج.م');
+  const join = (parts) => parts.filter(Boolean).join('، ');
+  /* what changed between two versions of a record, in words */
+  const diffText = (before, after) => {
+    const keys = Object.keys(Object.assign({}, before, after)).filter((k) => String((before || {})[k]) !== String((after || {})[k]));
+    return keys.map((k) => {
+      const label = AK[k] || k;
+      const from = valText(k, (before || {})[k]);
+      const to = valText(k, (after || {})[k]);
+      if (from === '—') return label + ' اتحدد ' + to;
+      if (to === '—') return label + ' اتشال (كان ' + from + ')';
+      return label + ' من ' + from + ' لـ ' + to;
+    });
   };
-  /* One line a person can read: what happened, on which record, and the number that matters. */
   const auditSummary = (a) => {
     const d = auditObj(a) || {};
     const num = d.number ? String(d.number) : '';
-    const money_ = (v) => money(Number(v || 0)) + ' ج.م';
+    const who = d.customer || d.supplier || d.name || '';
     switch (a.action) {
-      case 'invoice.create': return 'فاتورة بيع' + (num ? ' ' + num : '') + (d.total != null ? ' بإجمالي ' + money_(d.total) : '');
-      case 'invoice.cancel': return 'إلغاء فاتورة' + (num ? ' ' + num : '') + (d.reason ? ' — السبب: ' + d.reason : '');
-      case 'discount.override': return 'موافقة على خصم' + (d.amount_cents != null ? ' ' + money_(d.amount_cents) : '');
-      case 'credit.override': return 'موافقة على آجل' + (d.amount_cents != null ? ' ' + money_(d.amount_cents) : '');
+      case 'invoice.create':
+        return 'فاتورة بيع' + (num ? ' ' + num : '') + (d.total != null ? ' بإجمالي ' + moneyT(d.total) : '') + (d.method ? ' — ' + (METHOD_TEXT[d.method] || d.method) : '') + (d.credit ? '، منها آجل ' + moneyT(d.credit) : '');
+      case 'invoice.cancel':
+        return 'ألغى فاتورة' + (num ? ' ' + num : '') + (d.reason ? ' — السبب: ' + d.reason : '') + (d.approved_by ? ' (بموافقة ' + d.approved_by + ')' : '');
+      case 'discount.override':
+        return 'وافق على خصم ' + moneyT(d.discount) + (d.limit != null ? ' فوق الحد المسموح (' + moneyT(d.limit) + ')' : '');
+      case 'credit.override':
+        return 'وافق على بيع آجل ' + moneyT(d.credit) + (d.customer ? ' للعميل ' + d.customer : '');
+      case 'sale.return':
+        return 'سجّل مرتجع بيع' + (num ? ' على فاتورة ' + num : '') + (d.total != null ? ' بقيمة ' + moneyT(d.total) : '') + (d.reason ? ' — السبب: ' + d.reason : '') + (d.approved_by ? ' (بموافقة ' + d.approved_by + ')' : '');
+      case 'exchange.create':
+        return 'سجّل استبدال' + (num ? ' على فاتورة ' + num : '') + (d.total != null ? ' بفرق ' + moneyT(d.total) : '');
+      case 'purchase.create':
+        return 'فاتورة مشتريات' + (num ? ' ' + num : '') + (d.total != null ? ' بقيمة ' + moneyT(d.total) : '') + (d.credit ? '، آجل ' + moneyT(d.credit) : d.paid ? '، مدفوع ' + moneyT(d.paid) : '');
+      case 'purchase.return':
+        return 'مرتجع مشتريات' + (num ? ' ' + num : '') + (d.total != null ? ' بقيمة ' + moneyT(d.total) : '');
+      case 'customer.create':
+        return 'أضاف عميل: ' + (d.name || '') + (d.phone ? ' — تليفون ' + d.phone : '') + (d.customer_type ? ' (' + (CTYPE_TEXT[d.customer_type] || d.customer_type) + ')' : '');
+      case 'customer.update': {
+        const changes = diffText(d.before, d.after);
+        const label = (d.after && d.after.name) || (d.before && d.before.name) || '';
+        return 'عدّل بيانات العميل ' + label + (changes.length ? ': ' + changes.join('، ') : '');
+      }
+      case 'customer.delete':
+        return 'حذف العميل ' + (d.name || '') + (d.phone ? ' (كان رقمه ' + d.phone + ')' : '');
+      case 'customer.deactivate':
+        return 'عطّل حساب العميل ' + (d.name || '');
       case 'customer.payment':
-      case 'supplier.payment': {
-        const who = d.customer || d.supplier || '';
-        return (a.action === 'customer.payment' ? 'تحصيل' : 'سداد') + (who ? ' من ' + who : '') + (d.amount_cents != null ? ' ' + money_(d.amount_cents) : '') + (d.method ? ' ' + (METHOD_LABEL[d.method] || d.method) : '');
+        return 'حصّل ' + moneyT(d.amount_cents) + (d.customer ? ' من ' + d.customer : '') + (d.method ? ' — ' + (METHOD_TEXT[d.method] || d.method) : '');
+      case 'supplier.create':
+        return 'أضاف مورد: ' + (d.name || '') + (d.phone ? ' — تليفون ' + d.phone : '');
+      case 'supplier.update': {
+        const changes = diffText(d.before, d.after);
+        const label = (d.after && d.after.name) || (d.before && d.before.name) || '';
+        return 'عدّل بيانات المورد ' + label + (changes.length ? ': ' + changes.join('، ') : '');
       }
-      case 'expense.create':
-      case 'expense.update': return (d.category ? d.category + ' — ' : '') + (d.amount_cents != null ? money_(d.amount_cents) : 'مصروف');
+      case 'supplier.delete':
+        return 'حذف المورد ' + (d.name || '') + (d.phone ? ' (كان رقمه ' + d.phone + ')' : '');
+      case 'supplier.deactivate':
+        return 'عطّل حساب المورد ' + (d.name || '');
+      case 'supplier.payment':
+        return 'سدّد ' + moneyT(d.amount_cents) + (d.supplier ? ' للمورد ' + d.supplier : '') + (d.method ? ' — ' + (METHOD_TEXT[d.method] || d.method) : '');
+      case 'product.create':
+        return 'أضاف منتج: ' + (d.name || '') + (d.sku ? ' (كود ' + d.sku + ')' : '');
+      case 'product.update':
+        return 'عدّل منتج: ' + (d.name || '') + (Array.isArray(d.prices) ? ' — الأسعار ' + d.prices.map((x) => moneyT(x)).join(' / ') : '');
+      case 'product.image':
+        return 'غيّر صورة المنتج: ' + (d.name || '');
+      case 'product.deactivate':
+        return 'عطّل منتج: ' + (d.name || '');
+      case 'product.activate':
+        return 'فعّل منتج: ' + (d.name || '');
+      case 'stock.adjust': {
+        if (d.from_milli != null || d.to_milli != null) return 'ظبط مخزون' + (d.product ? ' ' + d.product : '') + ' من ' + qty(Number(d.from_milli || 0)) + ' لـ ' + qty(Number(d.to_milli || 0)) + (d.reason ? ' — السبب: ' + d.reason : '');
+        return 'تسوية مخزون' + (d.product ? ' ' + d.product : '') + (d.qty_milli != null ? ' بمقدار ' + qty(Number(d.qty_milli)) : '') + (d.note ? ' — ' + d.note : '');
+      }
+      case 'stocktake.approve':
+        return 'اعتمد جرد' + (num ? ' ' + num : '') + (d.items != null ? ' (' + d.items + ' صنف)' : '') + (d.reason ? ' — ' + d.reason : '');
+      case 'products.import':
+        return 'استورد أصناف من ملف: اتضاف ' + (d.created != null ? d.created : d.imported != null ? d.imported : 0) + '، اتحدث ' + (d.updated || 0) + '، اتخطى ' + (d.skipped || 0) + (d.errors && d.errors.length ? '، فيه ' + d.errors.length + ' خطأ' : '');
+      case 'shift.open':
+        return 'فتح وردية' + (d.opening_cash_cents != null ? ' برصيد افتتاحي ' + moneyT(d.opening_cash_cents) : '');
+      case 'shift.opening_fix':
+        return 'صحّح الرصيد الافتتاحي من ' + moneyT(d.from) + ' لـ ' + moneyT(d.to) + (d.reason ? ' — السبب: ' + d.reason : '');
+      case 'shift.close':
+        return 'أقفل وردية' + (d.counted != null ? ': المتوقع ' + moneyT(d.expected) + '، المعدود ' + moneyT(d.counted) + '، الفرق ' + moneyT(d.difference) : '') + (d.reason ? ' — ' + d.reason : '');
       case 'cash.deposit':
-      case 'cash.withdraw': return (a.action === 'cash.deposit' ? 'إيداع ' : 'سحب ') + (d.amount_cents != null ? money_(d.amount_cents) : '') + (d.note ? ' — ' + d.note : '');
-      case 'shift.open': return 'فتح وردية' + (d.opening_cash_cents != null ? ' برصيد ' + money_(d.opening_cash_cents) : '');
-      case 'shift.close': return 'إغلاق وردية' + (d.counted != null ? ' — المعدود ' + money_(d.counted) + '، الفرق ' + money_(d.difference) : '');
-      case 'products.import': return 'استيراد ' + (d.imported != null ? d.imported + ' صنف' : 'منتجات');
+        return 'إيداع في الخزينة ' + moneyT(d.amount_cents) + (d.note ? ' — ' + d.note : '');
+      case 'cash.withdraw':
+        return 'سحب من الخزينة ' + moneyT(d.amount_cents) + (d.note ? ' — ' + d.note : '');
+      case 'expense.create':
+        return 'سجّل مصروف ' + (d.category ? d.category + ' ' : '') + moneyT(d.amount_cents) + (d.note ? ' — ' + d.note : '');
+      case 'expense.update':
+        return 'عدّل مصروف ' + (d.category ? d.category + ' ' : '') + moneyT(d.amount_cents) + (d.note ? ' — ' + d.note : '');
+      case 'expense_category.create':
+        return 'أضاف تصنيف مصروف: ' + (d.name || '');
+      case 'expense_category.update':
+        return 'غيّر اسم تصنيف مصروف من ' + (d.old || '') + ' لـ ' + (d.new || '');
+      case 'expense_category.delete':
+        return 'حذف تصنيف مصروف: ' + (d.name || '');
+      case 'category.create':
+        return 'أضاف تصنيف أصناف: ' + (d.name || '');
+      case 'category.update':
+        return 'غيّر اسم تصنيف من ' + (d.old || '') + ' لـ ' + (d.new || '');
+      case 'category.delete':
+        return 'حذف تصنيف أصناف: ' + (d.name || '');
+      case 'user.create':
+        return 'أضاف مستخدم: ' + (d.name || d.email || '') + (d.role ? ' (' + (ROLE_TEXT[d.role] || d.role) + ')' : '');
+      case 'user.password_reset':
+        return 'غيّر كلمة سر ' + (d.email || d.name || 'مستخدم');
+      case 'user.unlock':
+        return 'فتح حساب ' + (d.email || 'مستخدم') + ' بعد محاولات كلمة سر غلط';
       case 'settings.update': {
-        const keys = Object.keys(d).filter((k) => k !== 'text');
-        return keys.length ? 'تعديل: ' + keys.slice(0, 3).join('، ') : 'تعديل إعدادات';
+        const keys = Object.keys(d).filter((k) => k !== 'text' && typeof d[k] !== 'object');
+        if (!keys.length) return 'عدّل الإعدادات';
+        return 'عدّل الإعدادات: ' + keys.slice(0, 4).map((k) => (AK[k] || k) + ' ' + valText(k, d[k])).join('، ');
       }
-      case 'stock.adjust': return (d.product ? d.product + ' — ' : '') + (d.qty_milli != null ? qty(d.qty_milli) : 'تسوية مخزون');
+      case 'auth.login':
+        return 'دخل على البرنامج';
+      case 'auth.logout':
+        return 'خرج من البرنامج';
       default: break;
     }
-    if (d.name) return String(d.name);
-    if (d.reason) return 'السبب: ' + d.reason;
     if (d.text) return String(d.text);
-    const pairs = detailPairs(a).filter((p) => p.key !== 'text').slice(0, 3);
-    if (pairs.length) return pairs.map((p) => p.label + ': ' + p.value).join(' · ');
+    const pairs = detailPairs(a).slice(0, 3);
+    if (pairs.length) return pairs.map((p) => p.label + ': ' + p.value).join('، ');
     return actionLabel(a);
   };
-  /* The row's full payload, reachable under the summary instead of dumped into the column. */
+  /* the expanded panel: labelled fields, before/after turned into "من … لـ …", never JSON */
+  const detailPairs = (a) => {
+    const d = auditObj(a);
+    if (!d) return [];
+    if (d.before || d.after) {
+      const rows = diffText(d.before, d.after);
+      return rows.length ? rows.map((text) => ({ key: 'change', label: 'التغيير', value: text })) : [];
+    }
+    return Object.entries(d)
+      .filter(([k, v]) => k !== 'text' && (v === null || typeof v !== 'object'))
+      .map(([k, v]) => ({ key: k, label: AK[k] || k.replace(/_/g, ' '), value: valText(k, v) }));
+  };
+  /* The row's full payload, reachable under the sentence instead of dumped into the column. */
   const auditDetailHtml = (a) => {
     const pairs = detailPairs(a);
+    const d = auditObj(a) || {};
     const ent = a.entity ? (ENTITY_LABEL[a.entity] || a.entity) + (a.entity_id ? ' #' + a.entity_id : '') : '';
     const head = `<div class="audit-more-head"><span>${esc(actionLabel(a))}</span>${ent ? `<span>${esc(ent)}</span>` : ''}<span>${esc(a.user_name || '—')}</span><span class="n">${dtime(a.created_at)}</span></div>`;
-    const body = pairs.length
-      ? `<div class="audit-more-grid">${pairs.map((p) => `<span class="k">${esc(p.label)}</span><span class="v">${esc(p.value)}</span>`).join('')}</div>`
-      : '<div class="empty-note" style="padding:8px 0">مفيش تفاصيل محفوظة للعملية دي</div>';
+    const extra = Array.isArray(d.conditions) && d.conditions.length
+      ? `<div class="audit-more-grid">${d.conditions.map((c) => `<span class="k">صنف #${esc(String(c.product_id || ''))}</span><span class="v">${esc(qty(Number(c.qty_milli || 0)))} — ${esc(String(c.condition || ''))}</span>`).join('')}</div>`
+      : '';
+    const body = pairs.length || extra
+      ? `<div class="audit-more-grid">${pairs.map((p) => `<span class="k">${esc(p.label)}</span><span class="v">${esc(p.value)}</span>`).join('')}</div>${extra}`
+      : `<div class="empty-note" style="padding:8px 0">${esc(auditSummary(a))}</div>`;
     return `<div class="audit-more" hidden>${head}${body}</div>`;
   };
 
@@ -1993,38 +2126,65 @@
     };
   };
 
+  /* تصنيفات المصروفات: the list, adding, renaming and deleting. The modal used to build its own
+     render() and never call it, so the button opened nothing at all. A category that is used by an
+     expense is not disabled here: pressing حذف asks the server and the refusal is shown, because a
+     greyed button with no message is the same silence in a different colour. */
   const categoriesModal = async (cats) => {
+    const start = cats || state.expenseCats || ((await api('expense_categories.list')).categories || []);
+    const freshList = async () => {
+      const fresh = (await api('expense_categories.list')).categories || [];
+      state.expenseCats = fresh;
+      return fresh;
+    };
     const render = (list) => {
-      openModal(`<div class="modal-head"><div><h3>تصنيفات المصروفات</h3><p>التصنيف المستخدم في مصروفات مش بيتمسح</p></div><button class="icon-btn" data-close>×</button></div>
-        <div class="panel">
-          ${list.map((c) => `<div class="rtable-row" style="grid-template-columns:1.6fr .7fr .7fr"><span>${esc(c.name)}</span><span class="n">${c.used}</span>
-            <span><button class="mini-btn" data-cdel="${c.id}"${c.used ? ' disabled' : ''}>حذف</button></span></div>`).join('') || '<div class="empty-note">مفيش تصنيفات</div>'}
+      openModal(`<div class="modal-head"><div><h3>تصنيفات المصروفات</h3><p>التصنيف المستخدم في مصروف مش بيتمسح</p></div><button class="icon-btn" data-close>×</button></div>
+        <div class="expcat-list">
+          ${list.map((c) => `<div class="expcat-row"><span class="expcat-name">${esc(c.name)}</span><span class="expcat-used">${c.used || 0} مصروف</span>
+            <span class="expcat-acts"><button class="mini-btn" data-cedit="${c.id}" data-name="${esc(c.name)}">تعديل</button><button class="mini-btn danger" data-cdel="${c.id}">حذف</button></span></div>`).join('') || '<div class="empty-note">مفيش تصنيفات</div>'}
         </div>
         <label class="fld" style="margin-top:10px"><span>تصنيف جديد</span><input class="input" id="expCatName" placeholder="مثال: صيانة"></label>
         <div class="pay-err" id="expCatErr"></div>
         <div class="modal-actions"><button class="ghost-btn" data-close>إغلاق</button><button class="pay-btn" id="expCatSave">إضافة</button></div>`);
+      const err = (m) => { const e = $('#expCatErr'); if (e) e.textContent = m || ''; };
       $('#expCatSave').onclick = async () => {
-        const name = $('#expCatName').value.trim();
-        if (!name) { $('#expCatErr').textContent = 'اسم التصنيف مطلوب'; return; }
-        const btn = $('#expCatSave'); if (btn.dataset.busy) return; btn.dataset.busy='1'; btn.disabled=true;
+        const name = ($('#expCatName').value || '').trim();
+        if (!name) { err('اسم التصنيف مطلوب'); return; }
+        const btn = $('#expCatSave'); if (btn.dataset.busy) return; btn.dataset.busy = '1'; btn.disabled = true;
         const r = await api('expense_categories.save', { category: { name } });
-        if (!r.ok) { delete btn.dataset.busy; btn.disabled=false; $('#expCatErr').textContent = r.error; return; }
-        const fresh = (await api('expense_categories.list')).categories || [];
-        state.expenseCats = fresh;
+        if (!r.ok) { delete btn.dataset.busy; btn.disabled = false; err(r.error || 'مشكلة'); return; }
+        const fresh = await freshList();
         render(fresh);
         if (state.view === 'expenses') renderExpenses();
         toast('تم إضافة التصنيف');
       };
+      $$('#modalLayer [data-cedit]').forEach((b) => { b.onclick = () => renameCategory(Number(b.dataset.cedit), b.dataset.name); });
       $$('#modalLayer [data-cdel]').forEach((b) => { b.onclick = async () => {
         const r = await api('expense_categories.delete', { id: Number(b.dataset.cdel) });
-        if (!r.ok) { $('#expCatErr').textContent = r.error; return; }
-        const fresh = (await api('expense_categories.list')).categories || [];
-        state.expenseCats = fresh;
+        if (!r.ok) { err(r.error || 'مشكلة'); return; }
+        const fresh = await freshList();
         render(fresh);
         if (state.view === 'expenses') renderExpenses();
         toast('تم حذف التصنيف');
       }; });
     };
+    const renameCategory = (id, name) => {
+      openModal(`<div class="modal-head"><div><h3>تعديل تصنيف</h3><p>${esc(name || '')}</p></div><button class="icon-btn" data-close>×</button></div>
+        <label class="fld"><span>الاسم</span><input class="input" id="expCatRename" value="${esc(name || '')}"></label>
+        <div class="pay-err" id="expCatRenameErr"></div>
+        <div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="expCatRenameSave">حفظ</button></div>`);
+      $('#expCatRenameSave').onclick = async () => {
+        const next = ($('#expCatRename').value || '').trim();
+        if (!next) { $('#expCatRenameErr').textContent = 'اسم التصنيف مطلوب'; return; }
+        const r = await api('expense_categories.save', { category: { id, name: next } });
+        if (!r.ok) { $('#expCatRenameErr').textContent = r.error || 'مشكلة'; return; }
+        const fresh = await freshList();
+        render(fresh);
+        if (state.view === 'expenses') renderExpenses();
+        toast('اتعدل التصنيف');
+      };
+    };
+    render(start);
   };
 
   /* ---------- reports centre ---------- */
@@ -2085,7 +2245,7 @@
     shortage_cents: 'عجز', overage_cents: 'زيادة' };
 
   /* ---------- audit ---------- */
-  const auditState = { from: '', to: '', q: '' };
+  const auditState = { from: '', to: '', q: '', user: '', action: '' };
   const renderAudit = async () => {
     const r = await api('audit.list', auditState);
     $('#audPad').innerHTML = `
@@ -2093,10 +2253,21 @@
       <div class="rep-bar">
         <label class="fld"><span>من</span><input class="input" id="audFrom" type="date" dir="ltr" value="${auditState.from ? auditState.from.slice(0, 10) : ''}"></label>
         <label class="fld"><span>إلى</span><input class="input" id="audTo" type="date" dir="ltr" value="${auditState.to ? auditState.to.slice(0, 10) : ''}"></label>
-        <label class="fld" style="flex:1"><span>بحث</span><input class="input" id="audQ" value="${esc(auditState.q)}" placeholder="مستخدم أو نوع عملية"></label>
+        <label class="fld"><span>المستخدم</span><select class="input" id="audUser">
+          <option value="">كل المستخدمين</option>
+          ${(r.users || []).map((u) => `<option value="${u.id}"${String(auditState.user) === String(u.id) ? ' selected' : ''}>${esc(u.name)} (${u.n})</option>`).join('')}
+        </select></label>
+        <label class="fld"><span>نوع العملية</span><select class="input" id="audAction">
+          <option value="">كل العمليات</option>
+          ${(r.actions || []).map((a) => `<option value="${esc(a.action)}"${auditState.action === a.action ? ' selected' : ''}>${esc(ACTION_LABEL[a.action] || a.action)} (${a.n})</option>`).join('')}
+        </select></label>
+        <label class="fld" style="flex:1"><span>بحث</span><input class="input" id="audQ" value="${esc(auditState.q)}" placeholder="اسم أو رقم أو كلمة في التفاصيل"></label>
         <button class="pay-btn" id="audRun" style="align-self:end;padding:9px 18px">تشغيل</button>
+        <button class="ghost-btn" id="audCsv" style="align-self:end">تصدير CSV</button>${window.webExcel ? '<button class="ghost-btn" id="audXlsx" style="align-self:end">تصدير Excel</button>' : ''}
+        <button class="ghost-btn" id="audPrint" style="align-self:end">طباعة</button>
       </div>
-      <div class="panel" style="margin-top:12px">
+      <div class="panel" style="margin-top:12px" id="audPrintDoc">
+        <div class="print-doc-head" style="padding:10px 16px;border-bottom:1px solid var(--line-2)"><b>سجل التدقيق</b> — ${r.rows.length} سجل${auditState.from || auditState.to ? ' · الفترة ' + (auditState.from || 'البداية') + ' إلى ' + (auditState.to ? auditState.to.slice(0, 10) : 'النهاردة') : ''}</div>
         <div class="rtable-head" style="grid-template-columns:.6fr 1fr 1.1fr 1.6fr 1fr"><span>#</span><span>المستخدم</span><span>العملية</span><span>التفاصيل</span><span>الوقت</span></div>
         ${r.rows.map((a) => `<div class="audit-item">
           <div class="rtable-row audit-row" style="grid-template-columns:.6fr 1fr 1.1fr 1.6fr 1fr" data-audit="${a.id}">
@@ -2105,10 +2276,33 @@
             <span class="n">${dtime(a.created_at)}</span></div>
           ${auditDetailHtml(a)}</div>`).join('') || '<div class="empty-note">مفيش سجلات</div>'}
       </div>`;
-    $('#audRun').onclick = () => {
-      auditState.from = $('#audFrom').value; auditState.to = $('#audTo').value ? $('#audTo').value + 'T23:59:59' : '';
-      auditState.q = $('#audQ').value; renderAudit();
+    const applyAuditFilters = () => {
+      auditState.from = $('#audFrom').value;
+      auditState.to = $('#audTo').value ? $('#audTo').value + 'T23:59:59' : '';
+      auditState.user = $('#audUser') ? $('#audUser').value : '';
+      auditState.action = $('#audAction') ? $('#audAction').value : '';
+      auditState.q = $('#audQ').value;
     };
+    $('#audRun').onclick = () => { applyAuditFilters(); renderAudit(); };
+    /* the two selects apply as soon as they change, so he does not have to press تشغيل each time */
+    ['#audUser', '#audAction'].forEach((sel) => { const el = $(sel); if (el) el.onchange = () => { applyAuditFilters(); renderAudit(); }; });
+    const auditRows = () => r.rows.map((a) => ({ 'التاريخ': String(a.created_at || '').slice(0, 16).replace('T', ' '), 'المستخدم': a.user_name || '', 'العملية': actionLabel(a), 'التفاصيل': auditSummary(a) }));
+    if ($('#audCsv')) $('#audCsv').onclick = () => {
+      const rows = auditRows(); const head = ['التاريخ', 'المستخدم', 'العملية', 'التفاصيل'];
+      const csv = '\uFEFF' + [head, ...rows.map((x) => head.map((h) => x[h]))].map((line) => line.map((cell) => '"' + String(cell == null ? '' : cell).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      a.download = 'سجل-التدقيق-' + stamp() + '.csv';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast(rows.length + ' سجل اتصدر');
+    };
+    if ($('#audXlsx')) $('#audXlsx').onclick = () => {
+      const rows = auditRows();
+      window.webExcel.download('سجل-التدقيق-' + stamp() + '.xlsx', [{ name: 'سجل التدقيق', rows, widths: [18, 16, 22, 70] }]);
+      toast(rows.length + ' سجل اتصدر');
+    };
+    if ($('#audPrint')) $('#audPrint').onclick = () => printRegionRaster('#audPrintDoc');
     /* bound once: renderAudit re-renders the panel on every search, and a listener added each time
        would toggle the row twice per click and never open it */
     if (!$('#audPad').dataset.bound) {

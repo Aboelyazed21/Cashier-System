@@ -1424,8 +1424,12 @@ body:has(.modal-layer:not([hidden])) .view-pad{overflow:hidden}
 .audit-item .audit-row{border-bottom:0;cursor:pointer}
 .audit-item .audit-row:hover{background:#FCFAF6}
 .audit-row.is-open{background:#FBF7EF}
-.audit-details{display:flex;align-items:center;gap:8px;min-width:0}
-.audit-sum{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-2)}
+.audit-details{display:flex;align-items:flex-start;gap:8px;min-width:0}
+/* a long sentence wraps inside the cell instead of running under the next column */
+.audit-sum{color:var(--ink-2);white-space:normal;overflow-wrap:anywhere;word-break:break-word;line-height:1.55}
+.audit-row{height:auto !important;min-height:46px;padding-top:8px;padding-bottom:8px;align-items:start}
+.audit-row > span{padding-top:2px}
+.audit-more-grid .v{white-space:normal;overflow-wrap:anywhere}
 .audit-toggle{flex:none;font-size:10.5px;color:var(--brand-2);border:1px solid #F2D4A6;background:var(--brand-soft);border-radius:7px;padding:1px 7px}
 .audit-row.is-open .audit-toggle{background:var(--charcoal);border-color:var(--charcoal);color:#F7C27A}
 .audit-more{background:#FCFAF5;border-top:1px dashed #E7E1D5;padding:10px 20px 14px}
@@ -1793,6 +1797,12 @@ body:has(.install-bar) .login{padding-bottom:56px}
 
 /* the JSON backup sits next to the database backup as one row of two controls, not two full-width
    buttons stacked on top of each other */
+.expcat-list{border:1px solid var(--line-2);border-radius:12px;overflow:hidden;background:var(--paper,#fff)}
+.expcat-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line-2);font-size:12.5px}
+.expcat-row:last-child{border-bottom:0}
+.expcat-name{flex:1 1 auto;min-width:0;font-weight:600}
+.expcat-used{flex:none;color:var(--muted);font-size:11.5px;white-space:nowrap}
+.expcat-acts{flex:none;display:flex;gap:6px}
 .pay-note{margin:10px 0 0;padding:10px 12px;border-radius:10px;background:#fdf3e3;border:1px solid #f0d9ad;color:#7a5a1e;font-size:13px;line-height:1.6}
 .backup-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
 .backup-actions .pay-btn{width:auto;margin-top:0;padding:0 22px;height:46px;border-radius:13px}
