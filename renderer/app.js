@@ -418,10 +418,18 @@
   };
 
   /* ---------- POS: cart ---------- */
+  /* What the shop allows off this invoice, by percent and by cap. Nothing on screen is allowed to show
+     a total below this, because a cashier reading a total he cannot collect is how money goes missing. */
+  const discountAllowed = (sub) => {
+    const pct = Number(state.settings.max_discount_percent || 0);
+    const amt = Number(state.settings.max_discount_amount_cents || 0);
+    return Math.max(0, Math.min(Math.round(sub * pct / 100), amt));
+  };
   const cartTotals = () => {
     const sub = state.cart.reduce((s, l) => s + Math.round(l.price_cents * l.qty_milli / 1000), 0);
     const disc = Math.min(state.discount || 0, sub);
-    return { sub, disc, total: sub - disc };
+    const allowed = discountAllowed(sub);
+    return { sub, disc, allowed, applied: Math.min(disc, allowed), total: sub - Math.min(disc, allowed) };
   };
 
   const renderCart = () => {
@@ -506,12 +514,7 @@
   };
   const closeModal = () => { const l = $('#modalLayer'); l.hidden = true; l.innerHTML = ''; };
 
-  const limitNow = () => {
-    const t = cartTotals();
-    const pct = Number(state.settings.max_discount_percent || 0);
-    const amt = Number(state.settings.max_discount_amount_cents || 0);
-    return Math.min(Math.round(t.sub * pct / 100), amt);
-  };
+  const limitNow = () => cartTotals().allowed;
 
   const renderPay = () => {
     const t = cartTotals();
@@ -521,6 +524,7 @@
     const cashNum = Math.round(Number(p.cash || 0) * 100);
     const change = p.method === 'cash' ? cashNum - t.total : 0;
 
+    const over = t.disc > t.allowed;
     let pane = '';
     if (p.method === 'cash') {
       pane = `<label class="fld"><span>المبلغ المستلم</span><input class="input" id="payCash" inputmode="decimal" value="${esc(p.cash)}" placeholder="${money(t.total)}"></label>
@@ -533,10 +537,14 @@
         ${cust ? `<div class="sum-row"><span>المتاح للآجل</span><b>${money(avail)} ج.م</b></div>` : ''}
         <label class="fld"><span>كلمة سر مدير المحل (لو تجاوز الحد)</span><input class="input" id="payPin" type="password" dir="ltr" autocomplete="off" value="${esc(p.pass)}" placeholder="اختياري"></label>`;
     }
+    if (p.method !== 'credit') {
+      pane += `<label class="fld"><span>كلمة سر مدير المحل (لو الخصم فوق الحد)</span><input class="input" id="payPin" type="password" dir="ltr" autocomplete="off" value="${esc(p.pass)}" placeholder="اختياري"></label>`;
+    }
 
     openModal(`
       <div class="modal-head"><div><h3>الدفع</h3><p>${state.cart.length} صنف</p></div><button class="icon-btn" data-close>×</button></div>
       <div class="pay-amount-big"><span>الإجمالي المطلوب</span><b>${money(t.total)}<small>ج.م</small></b></div>
+      <div class="pay-note" id="payDiscNote"${over ? '' : ' hidden'}>الخصم اللي طلبته ${money(t.disc)} ج.م، والمسموح ${money(t.allowed)} ج.م. الإجمالي فوق محسوب على المسموح بس، والفرق محتاج كلمة سر مدير المحل.</div>
       <div class="methods">
         ${['cash', 'credit'].map((m) => `<button class="method${p.method === m ? ' is-active' : ''}" data-method="${m}">${METHOD_LABEL[m]}</button>`).join('')}
       </div>
@@ -751,12 +759,12 @@
       <div class="stat-label">${label}</div><div class="stat-val">${val}</div><div class="stat-sub">${sub || ''}</div></button>`;
     $('#dashPad').innerHTML = `
       <div class="stat-row">${tile('مبيعات اليوم', money(d.sales_cents) + ' <small>ج.م</small>', d.sales_count + ' فاتورة', 'invoices', true)}
-        ${tile('مشتريات اليوم', money(d.purchases_cents) + ' <small>ج.م</small>', 'المرحلة ٢', 'invoices')}
+        ${tile('مشتريات اليوم', money(d.purchases_cents) + ' <small>ج.م</small>', 'فواتير الشراء', 'purchases')}
         ${tile('صافي الربح التقديري', money(d.profit_cents) + ' <small>ج.م</small>', 'بعد التكلفة والمصروفات', 'invoices')}
-        ${tile('مصروفات اليوم', money(d.expenses_cents) + ' <small>ج.م</small>', 'إيجار ونقل', 'settings')}</div>
-      <div class="stat-row">${tile('رصيد الخزينة', money(d.cashbox_cents) + ' <small>ج.م</small>', 'نقدي فقط', 'invoices', true)}
+        ${tile('مصروفات اليوم', money(d.expenses_cents) + ' <small>ج.م</small>', 'إيجار ونقل', 'expenses')}</div>
+      <div class="stat-row">${tile('رصيد الخزينة', money(d.cashbox_cents) + ' <small>ج.م</small>', 'نقدي فقط', 'cashbox', true)}
         ${tile('مديونية العملاء', money(d.debts_cents) + ' <small>ج.م</small>', 'إجمالي الآجل', 'customers')}
-        ${tile('مستحقات الموردين', money(d.payables_cents) + ' <small>ج.م</small>', 'المرحلة ٢', 'customers')}
+        ${tile('مستحقات الموردين', money(d.payables_cents) + ' <small>ج.م</small>', 'الفلوس اللي عليا للموردين', 'suppliers')}
         ${tile('منتجات راكدة', d.stagnant, 'مفيش بيع في ' + d.stagnant_days + ' يوم', 'products')}</div>
       <div class="stat-row">${tile('منتجات تحت الحد الأدنى', d.low_stock, 'محتاجة توريد', 'products')}
         ${tile('منتجات نافدة', d.out_stock, 'رصيد صفر', 'products')}
@@ -1733,6 +1741,46 @@
   const csvCell = (v) => '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"';
 
   /* ---------- shifts ---------- */
+  /* The opening float is the first number the whole shift is reconciled against, so it is asked for in
+     its own dialog, prefilled with what was actually counted at the end of the last shift. */
+  const openShiftDialog = (cur) => {
+    const last = cur && cur.counted != null ? Number(cur.counted) / 100 : null;
+    const prefill = last != null ? last.toFixed(2) : '';
+    openModal(`<div class="modal-head"><div><h3>فتح وردية</h3><p>اكتب النقدية اللي في الدرج دلوقتي</p></div><button class="icon-btn" data-close>×</button></div>
+      <label class="fld"><span>الرصيد الافتتاحي (ج.م)</span><input class="input" id="soAmount" inputmode="decimal" dir="ltr" value="${prefill}" placeholder="0.00"></label>
+      <p class="pane-hint">${last != null ? 'الحقل جاي بالرقم اللي عدّيته آخر وردية (' + money(Math.round(last * 100)) + ' ج.م). عدّله لو الدرج فيه رقم تاني.' : 'مفيش وردية اتقفلت قبل كده، فاكتب الرقم اللي في الدرج.'}</p>
+      <div class="pay-err" id="soErr"></div>
+      <div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="soConfirm">فتح الوردية</button></div>`);
+    $('#soConfirm').onclick = async () => {
+      const raw = ($('#soAmount').value || '').trim();
+      if (raw === '') { $('#soErr').textContent = 'اكتب المبلغ اللي في الدرج (اكتب 0 لو الدرج فاضي)'; return; }
+      const cents = Math.round(Number(raw) * 100);
+      if (!Number.isFinite(cents) || cents < 0) { $('#soErr').textContent = 'المبلغ مش صح'; return; }
+      const btn = $('#soConfirm'); btn.disabled = true; btn.textContent = 'جاري الفتح…';
+      const r = await api('shifts.open', { opening_cash_cents: cents });
+      if (!r.ok) { $('#soErr').textContent = r.error || 'مشكلة'; btn.disabled = false; btn.textContent = 'فتح الوردية'; return; }
+      closeModal();
+      toast('الوردية اتفتحت برصيد افتتاحي ' + money(cents) + ' ج.م');
+      renderShifts();
+    };
+  };
+  const openShiftFixDialog = (sh) => {
+    openModal(`<div class="modal-head"><div><h3>تصحيح الرصيد الافتتاحي</h3><p>وردية #${sh.id}</p></div><button class="icon-btn" data-close>×</button></div>
+      <label class="fld"><span>الرصيد الافتتاحي الصح (ج.م)</span><input class="input" id="sfAmount" inputmode="decimal" dir="ltr" value="${(Number(sh.opening_cash_cents || 0) / 100).toFixed(2)}"></label>
+      <label class="fld"><span>السبب</span><input class="input" id="sfReason" placeholder="مثال: الوردية اتفتحت على صفر بالغلط"></label>
+      <p class="pane-hint">التصحيح بيتسجل في سجل التدقيق بالرقم القديم والجديد، وبيغيّر "المتوقع في الدرج" على طول. شغال والوردية مفتوحة بس.</p>
+      <div class="pay-err" id="sfErr"></div>
+      <div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="sfConfirm">حفظ التصحيح</button></div>`);
+    $('#sfConfirm').onclick = async () => {
+      const raw = ($('#sfAmount').value || '').trim();
+      if (raw === '') { $('#sfErr').textContent = 'اكتب الرصيد الصح'; return; }
+      const r = await api('shifts.setOpening', { id: sh.id, opening_cash_cents: Math.round(Number(raw) * 100), reason: $('#sfReason').value });
+      if (!r.ok) { $('#sfErr').textContent = r.error || 'مشكلة'; return; }
+      closeModal();
+      toast('الرصيد الافتتاحي اتصحح');
+      renderShifts();
+    };
+  };
   const renderShifts = async () => {
     const cur = await api('shifts.current');
     const isAdmin = state.user.role === 'admin';
@@ -1743,8 +1791,6 @@
       head = `<div class="panel" style="padding:16px">
         <h3 style="margin:0 0 4px">مفيش وردية مفتوحة</h3>
         <p class="pane-hint" style="margin:0 0 12px">افتح وردية واكتب الرصيد الافتتاحي اللي في الدرج. أي بيع أو تحصيل أو مصروف بعد كده بيتسجل عليها.</p>
-        <label class="fld" style="max-width:260px"><span>الرصيد الافتتاحي (ج.م)</span>
-          <input class="input" id="shiftOpen" inputmode="decimal" dir="ltr" placeholder="0.00"></label>
         <button class="pay-btn" id="shiftOpenBtn" style="margin-top:10px">فتح الوردية</button>
       </div>`;
     } else {
@@ -1764,6 +1810,7 @@
         <label class="fld" style="max-width:420px"><span>سبب الفرق (لو فيه فرق)</span>
           <input class="input" id="shiftReason" placeholder="مثال: نقص ٥٠ جنيه في الدرج"></label>
         <button class="pay-btn" id="shiftCloseBtn" style="margin-top:10px">إغلاق الوردية وتقريرها</button>
+        ${isAdmin ? `<button class="ghost-btn" id="shiftFixBtn" style="margin-top:10px">تصحيح الرصيد الافتتاحي</button>` : ''}
         <div class="pay-err" id="shiftErr"></div>
       </div>`;
     }
@@ -1780,12 +1827,9 @@
       <div class="rtable-head" style="grid-template-columns:.6fr 1.1fr 1.2fr 1.2fr 1fr 1fr 1fr .8fr"><span>#</span><span>المستخدم</span><span>الفتح</span><span>الإغلاق</span><span>افتتاحي</span><span>متوقع</span><span>فعلي</span><span>الحالة</span></div>
       ${rows || '<div class="empty-note">مفيش ورديات</div>'}</div>` : '');
     const ob = $('#shiftOpenBtn');
-    if (ob) ob.onclick = async () => {
-      const cents = Math.round(Number($('#shiftOpen').value || 0) * 100);
-      const r = await api('shifts.open', { opening_cash_cents: cents });
-      if (!r.ok) { toast(r.error, true); return; }
-      toast('الوردية اتفتحت'); renderShifts();
-    };
+    if (ob) ob.onclick = () => openShiftDialog(cur);
+    const fix = $('#shiftFixBtn');
+    if (fix) fix.onclick = () => openShiftFixDialog(sh);
     const cb = $('#shiftCloseBtn');
     if (cb) cb.onclick = async () => {
       const raw = $('#shiftCounted').value;
@@ -2574,6 +2618,20 @@
       if (t.id === 'fq') { prodFilters.q = t.value; clearTimeout(bind._t); bind._t = setTimeout(renderProducts, 250); }
       if (t.id === 'payCash') state.pay.cash = t.value;
       if (t.id === 'payPin') state.pay.pass = t.value;
+      if (t.id === 'payDisc') {
+        state.discount = Math.round(Number(t.value || 0) * 100);
+        const tt = cartTotals();
+        const big = document.querySelector('.pay-amount-big b');
+        if (big) big.innerHTML = money(tt.total) + '<small>ج.م</small>';
+        const note = document.querySelector('#payDiscNote');
+        if (note) {
+          note.hidden = !(tt.disc > tt.allowed);
+          note.textContent = 'الخصم اللي طلبته ' + money(tt.disc) + ' ج.م، والمسموح ' + money(tt.allowed) + ' ج.م. الإجمالي فوق محسوب على المسموح بس، والفرق محتاج كلمة سر مدير المحل.';
+        }
+        const cash = document.querySelector('#payCash');
+        if (cash) cash.setAttribute('placeholder', money(tt.total));
+        renderCart();
+      }
     });
   };
 

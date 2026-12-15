@@ -1793,6 +1793,7 @@ body:has(.install-bar) .login{padding-bottom:56px}
 
 /* the JSON backup sits next to the database backup as one row of two controls, not two full-width
    buttons stacked on top of each other */
+.pay-note{margin:10px 0 0;padding:10px 12px;border-radius:10px;background:#fdf3e3;border:1px solid #f0d9ad;color:#7a5a1e;font-size:13px;line-height:1.6}
 .backup-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
 .backup-actions .pay-btn{width:auto;margin-top:0;padding:0 22px;height:46px;border-radius:13px}
 .backup-actions .ghost-btn{height:46px;display:inline-flex;align-items:center;padding:0 18px;border-radius:13px;border:1px solid var(--line);background:#fff}

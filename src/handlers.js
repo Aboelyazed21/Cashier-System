@@ -27,7 +27,7 @@ function build(db, opts = {}) {
     'purchases.template', 'purchases.parseFile',
     'returns.sale.create', 'exchange.create', 'products.import', 'stocktakes.list', 'stocktakes.create',
     'images.save', 'images.remove',
-    'shifts.list', 'shifts.any', 'cashbox.summary', 'cashbox.movements', 'cashbox.withdraw', 'cashbox.deposit',
+    'shifts.list', 'shifts.any', 'shifts.setOpening', 'cashbox.summary', 'cashbox.movements', 'cashbox.withdraw', 'cashbox.deposit',
     'expenses.list', 'expenses.create', 'expenses.update', 'expense_categories.list',
     'expense_categories.save', 'expense_categories.delete',
     'reports.get', 'audit.list', 'users.list', 'users.save', 'users.resetPassword', 'users.unlock',
@@ -126,6 +126,7 @@ function build(db, opts = {}) {
     'shifts.current': () => F.currentShift(db, need()),
     'shifts.open': (p) => F.openShift(db, p, need()),
     'shifts.close': (p) => F.closeShift(db, p, need()),
+    'shifts.setOpening': (p) => F.setShiftOpening(db, p, need()),
     'shifts.report': (p) => {
       const u = need();
       const r = F.shiftReport(db, p.id);

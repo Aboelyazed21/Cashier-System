@@ -56,6 +56,25 @@ function openShift(db, { opening_cash_cents }, user) {
   return currentShift(db, user);
 }
 
+/* A shift opened by the build that let the button go through with an empty field sits at 0.00, and
+   the drawer would then be reconciled against a number nobody counted. The manager can set the real
+   figure while the shift is still open; the change is written to the audit log with both numbers. */
+function setShiftOpening(db, { id, opening_cash_cents, reason }, user) {
+  if (!user || user.role !== 'admin') return { ok: false, error: 'تصحيح الرصيد الافتتاحي محتاج مدير المحل' };
+  const sh = db.prepare('SELECT * FROM shifts WHERE id=?').get(id);
+  if (!sh) return { ok: false, error: 'الوردية مش موجودة' };
+  if (sh.status !== 'open') return { ok: false, error: 'الوردية اتقفلت، مينفعش يتعدل رصيدها' };
+  const amount = Math.max(0, money(opening_cash_cents));
+  const ts = now();
+  const tx = db.transaction(() => {
+    db.prepare('UPDATE shifts SET opening_cash_cents=? WHERE id=?').run(amount, id);
+    db.prepare('UPDATE cashbox_movements SET amount_cents=? WHERE ref_type=\'shift\' AND ref_id=? AND kind=\'opening\'').run(amount, id);
+    audit(db, user, 'shift.opening_fix', 'shifts', id, { from: sh.opening_cash_cents || 0, to: amount, reason: String(reason || '').trim() });
+  });
+  tx();
+  return { ok: true, opening_cash_cents: amount };
+}
+
 function closeShift(db, { counted_cash_cents, reason }, user) {
   const sh = db.prepare("SELECT * FROM shifts WHERE status='open' AND user_id=? ORDER BY id DESC LIMIT 1").get(user.id);
   if (!sh) return { ok: false, error: 'مفيش وردية مفتوحة' };
@@ -520,7 +539,7 @@ function listAudit(db, f = {}) {
 }
 
 module.exports = {
-  ensureSchema, seedExpenseCategories, currentShift, openShift, closeShift, listShifts, shiftReport, shiftTotals, shiftIdFor,
+  ensureSchema, seedExpenseCategories, currentShift, openShift, closeShift, setShiftOpening, listShifts, shiftReport, shiftTotals, shiftIdFor,
   cashboxSummary, cashboxMovements, withdraw, deposit, cashMove,
   listExpenseCategories, saveExpenseCategory, deleteExpenseCategory, createExpense, updateExpense, listExpenses,
   createCustomerPayment, listCustomerPayments, report, REPORTS, listAudit,
