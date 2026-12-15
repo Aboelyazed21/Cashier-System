@@ -3,6 +3,7 @@
 window.process = window.process || { cwd: () => '/', env: {}, platform: 'browser' };
 const state = require('./state');
 const idb = require('./idb');
+const B = require('../src/backup-json');
 
 let ready = null;
 let dispatch = null;
@@ -18,6 +19,9 @@ async function boot() {
   db.pragma('foreign_keys = ON');
   const { build } = require('../src/handlers');
   dispatch = build(db, {});
+  /* the same handle the services use (prepare/all/run/transaction), for the backup code that reads
+     whole tables; state.db stays the raw sql.js database for export() */
+  state.handle = db;
   if (!state.initial) await persist(); // first run: save the seeded database right away
   try { await autoSnapshot('startup', false); } catch (e) { console.warn('auto backup', e); }
   try { if (navigator.storage && navigator.storage.persist) window.__persisted = await navigator.storage.persist(); } catch (e) { /* ignore */ }
@@ -103,7 +107,9 @@ window.api = {
 };
 
 /* ---------- backup / restore ---------- */
-const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '').replace(/^(\d{8})/, '$1-');
+/* file names carry the shop's own clock, not UTC: 08:56 in Cairo should not produce a 06:56 file */
+const stamp = () => { const d = new Date(); const p = (n) => String(n).padStart(2, '0');
+  return '' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()); };
 window.webBackup = {
   async export() {
     await ready;
@@ -132,6 +138,64 @@ window.webBackup = {
     await idb.put('sqlite', bytes);
     return { ok: true };
   },
+  /* ---------- the portable backup: one JSON file with every table in it ----------
+     The .sqlite file above is the database itself. This one is the same data written out as text, so
+     it can be read, mailed or carried to another device and imported back into an empty install. */
+  async exportJson() {
+    await ready;
+    const names = state.handle.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((r) => r.name);
+    const tables = {};
+    for (const n of names) tables[n] = state.handle.prepare('SELECT * FROM "' + n + '"').all();
+    const doc = B.buildDocument(tables, { appVersion: B.appVersion(), exportedAt: new Date().toISOString() });
+    const text = JSON.stringify(doc, null, 2);
+    const name = 'minibra-backup-' + stamp() + '.json';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    localStorage.setItem('last_backup_at', new Date().toISOString());
+    return { ok: true, name, bytes: text.length, counts: doc.counts };
+  },
+  /* Restores in place, inside one transaction: the old database is kept once as sqlite_before_import,
+     and if anything fails the transaction rolls back and the shop's data is left exactly as it was. */
+  async importJson(file) {
+    await ready;
+    let text;
+    try { text = await file.text(); } catch (e) { return { ok: false, error: 'الملف مش مقروء' }; }
+    const v = B.parseJsonText(text, { appVersion: B.appVersion() });
+    if (!v.ok) return v;
+    const doc = JSON.parse(text);
+    const db = state.handle;
+    const live = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map((r) => r.name);
+    const cur = state.db.export(); state.db.exec('PRAGMA foreign_keys = ON');
+    await idb.put('sqlite_before_import', cur);
+    state.db.exec('PRAGMA foreign_keys = OFF');
+    let failure = null;
+    try {
+      db.transaction(() => {
+        for (const t of live) db.prepare('DELETE FROM "' + t + '"').run();
+        for (const t of live) {
+          const rows = doc.tables[t];
+          if (!Array.isArray(rows) || !rows.length) continue;
+          const cols = db.prepare('PRAGMA table_info("' + t + '")').all().map((c) => c.name);
+          for (const row of rows) {
+            const keys = Object.keys(row).filter((k) => cols.includes(k) && row[k] !== undefined);
+            if (!keys.length) continue;
+            db.prepare('INSERT INTO "' + t + '" (' + keys.map((k) => '"' + k + '"').join(',') + ') VALUES (' + keys.map(() => '?').join(',') + ')')
+              .run(...keys.map((k) => row[k]));
+          }
+        }
+        const bad = db.prepare('PRAGMA foreign_key_check').all();
+        if (bad && bad.length) throw new Error('الملف فيه صفوف مش مربوطة ببعضها (' + bad.length + ')');
+      })();
+    } catch (e) { failure = e; }
+    state.db.exec('PRAGMA foreign_keys = ON');
+    if (failure) return { ok: false, code: 'restore_failed', error: 'الاستيراد اتمنع: ' + (failure.message || String(failure)) };
+    state.dirty = true;
+    await persist();
+    return { ok: true, counts: v.counts, warning: v.warning };
+  },
+
   async listAuto() {
     const keys = JSON.parse(localStorage.getItem('auto_keys') || '[]');
     const out = [];

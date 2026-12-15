@@ -1790,3 +1790,9 @@ body:has(.install-bar) .login{padding-bottom:56px}
 .login[data-design="a2"] #loginBtn{background:#0E6B57;border-color:#0E6B57}
 .login[data-design="a2"] .login-pill{background:rgba(255,255,255,.06)}
 .login[data-design="a2"] .login-side-actions{margin-top:auto}
+
+/* the JSON backup sits next to the database backup as one row of two controls, not two full-width
+   buttons stacked on top of each other */
+.backup-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.backup-actions .pay-btn{width:auto;margin-top:0;padding:0 22px;height:46px;border-radius:13px}
+.backup-actions .ghost-btn{height:46px;display:inline-flex;align-items:center;padding:0 18px;border-radius:13px;border:1px solid var(--line);background:#fff}

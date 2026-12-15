@@ -1070,8 +1070,12 @@
     card.innerHTML = `<div class="panel-head"><h3>النسخ الاحتياطي والبيانات</h3></div><div class="panel-body">
       <p class="pane-hint" style="margin-top:0">كل بيانات المحل محفوظة على الجهاز ده فقط في المتصفح ده بس. لو مسحت بيانات المتصفح هتضيع. خد نسخة من وقت للتاني.</p>
       <p class="pane-hint">آخر نسخة يدوية: <b>${when(i.lastBackup)}</b><br>آخر نسخة تلقائية: <b>${when(i.lastAuto)}</b><br>التخزين الدائم: <b>${i.persisted ? 'مفعّل' : 'مش مفعّل (المتصفح ممكن يمسح البيانات لو المساحة قلت)'}</b>${i.usage != null ? `<br>المساحة المستخدمة: <b>${mb(i.usage)} ميجا</b>` : ''}</p>
-      <div class="modal-actions" style="justify-content:flex-start;flex-wrap:wrap"><button class="pay-btn" id="bkExport">تنزيل نسخة احتياطية</button>
+      <div class="backup-actions"><button class="pay-btn" id="bkExport">تنزيل نسخة احتياطية</button>
       <label class="ghost-btn" style="cursor:pointer">استرجاع من ملف<input type="file" id="bkImport" accept=".sqlite,.db,application/x-sqlite3" hidden></label></div>
+      <h4 class="ex-h">نسخة JSON (تتنقل بين الأجهزة والمتصفحات)</h4>
+      <p class="pane-hint" style="margin-top:0">ملف واحد فيه كل حاجة: المستخدمين، الأصناف، الفواتير، الإعدادات وكل الجداول، مكتوب بصيغة تقدر تفتحها وتقراها. النسخة اللي فوق ملف قاعدة بيانات، ودي نفس البيانات في ملف JSON. على الجهاز الجديد: افتح البرنامج، وروح لنفس الشاشة، واستورد الملف.</p>
+      <div class="backup-actions"><button class="pay-btn" id="bkExportJson">تنزيل نسخة JSON</button>
+      <label class="ghost-btn" style="cursor:pointer">استيراد من JSON<input type="file" id="bkImportJson" accept=".json,application/json" hidden></label></div>
       <h4 class="ex-h">النسخ التلقائي</h4>
       <p class="pane-hint" style="margin-top:0">البرنامج بيعمل نسخة تلقائية حول ما تفتح (لو عدى يوم تقريبًا على آخر واحدة) وبيحفظ برضه ٥ نسخ جوه المتصفح${i.canFolder ? '' : ' (اختيار المجلد شغال في Chrome وEdge على الكمبيوتر بس)'}. النسخ التلقائي بيشتغل والمتصفح مقفول بس.</p>
       <p class="pane-hint">المجلد: <b>${i.folder ? esc(i.folder) : 'لسه ما اتحددش'}</b>${i.needPerm ? ' — المتصفح محتاج إذنك تاني' : ''}</p>
@@ -1098,6 +1102,23 @@
       if (!confirm('الاسترجاع هيستبدل كل بيانات الجهاز ده بالنسخة اللي اخترتها. نكمل؟')) { e.target.value = ''; return; }
       const r = await window.webBackup.import(f);
       if (r.ok) { toast('اتسترجعت النسخة.. هيعاد التشغيل'); setTimeout(() => location.reload(), 900); } else toast(r.error, true);
+    };
+    $('#bkExportJson').onclick = async () => {
+      const btn = $('#bkExportJson'); btn.disabled = true; btn.textContent = 'جاري التحضير...';
+      const r = await window.webBackup.exportJson();
+      btn.disabled = false; btn.textContent = 'تنزيل نسخة JSON';
+      if (!r.ok) { toast(r.error || 'مشكلة', true); return; }
+      toast('اتنزلت نسخة JSON (' + mb(r.bytes) + ' ميجا)');
+      renderBackupCard();
+    };
+    $('#bkImportJson').onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      if (!confirm('استيراد ملف JSON هيستبدل كل بيانات الجهاز ده ببيانات الملف. نكمل؟')) { e.target.value = ''; return; }
+      const r = await window.webBackup.importJson(f);
+      e.target.value = '';
+      if (!r.ok) { toast(r.error, true); return; }
+      toast(r.warning ? 'اتستوردت البيانات. ' + r.warning : 'اتستوردت البيانات.. هيعاد التشغيل');
+      setTimeout(() => location.reload(), r.warning ? 2500 : 900);
     };
     $('#bkFolder').onclick = async () => { const r = await window.webBackup.chooseFolder(); toast(r.ok ? 'المجلد اتحدد: ' + r.name : r.error, !r.ok); renderBackupCard(); };
     if ($('#bkAllow')) $('#bkAllow').onclick = async () => { const r = await window.webBackup.allowFolder(); toast(r.ok ? 'تمام' : (r.error || 'مشكلة'), !r.ok); renderBackupCard(); };
