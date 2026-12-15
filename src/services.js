@@ -499,19 +499,29 @@ function updateSettings(db, patch, user) {
   return { ok: true, settings: settingsAll(db) };
 }
 
-/* A shop counter is a shared machine, so a run of wrong passwords locks that account for a few
-   minutes instead of letting someone sit there guessing. The lock is per user row, survives a
-   restart, and the manager can clear it from the users screen. An email that does not exist gets the
-   same generic answer and no counter, so the screen never says which accounts exist. */
+/* A run of wrong passwords can lock an account for a few minutes, but only when the shop turns that
+   on: the shipped default is off, because a busy counter where the cashier mistypes his own password
+   must not end up locked out mid-shift. Off means a wrong password only gets the generic answer, no
+   counter is kept, and a lock left from an earlier version is cleared on the spot. An email that does
+   not exist gets the same generic answer and no counter, so the screen never says which accounts
+   exist. */
 const LOCK_AFTER = 5;
 const LOCK_MINUTES = 5;
 function lockMessage(until) {
   const mins = Math.max(1, Math.ceil((Date.parse(until) - Date.now()) / 60000));
   return 'الحساب مقفول مؤقتًا بعد ' + LOCK_AFTER + ' محاولات غلط. جرب بعد ' + mins + ' دقيقة، أو خلي مدير المحل يفتحه من شاشة المستخدمين.';
 }
+const lockoutEnabled = (db) => String(getSetting(db, 'lockout_enabled', '0')) === '1';
+
 function login(db, { email, password }) {
   const u = db.prepare('SELECT * FROM users WHERE lower(email)=lower(?) AND is_active=1').get(String(email || '').trim());
   if (!u) return { ok: false, error: 'الإيميل أو كلمة السر غلط' };
+  if (!lockoutEnabled(db)) {
+    if (u.failed_logins || u.locked_until) db.prepare('UPDATE users SET failed_logins=0, locked_until=NULL WHERE id=?').run(u.id);
+    if (!checkPassword(password, u.password_hash)) return { ok: false, code: 'wrong', error: 'الإيميل أو كلمة السر غلط' };
+    const { password_hash, failed_logins, locked_until, ...safe } = u;
+    return { ok: true, user: safe };
+  }
   if (u.locked_until && String(u.locked_until) > now()) return { ok: false, code: 'locked', error: lockMessage(u.locked_until) };
   if (!checkPassword(password, u.password_hash)) {
     const fails = Number(u.failed_logins || 0) + 1;

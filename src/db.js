@@ -31,8 +31,32 @@ function open(file) {
   migrateCustomerType(db);
   migrateAuditDetails(db);
   seed(db);
+  migrateSecurityDefaults(db);
   syncAccountNames(db);
   return db;
+}
+
+/* The shop asked for the security defaults to be quiet: nothing signs a cashier out on its own, and
+   no run of wrong passwords can lock an account. An install that already carries the earlier
+   defaults (idle 15, lockout on) is moved over once, so a choice made later is kept, and any account
+   locked right now is opened so nobody is left stuck outside the till. */
+function migrateSecurityDefaults(db) {
+  const get = (k) => { const r = db.prepare('SELECT value FROM settings WHERE key=?').get(k); return r ? r.value : null; };
+  if (get('security_defaults_v2') === '1') return;
+  const up = db.prepare('INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
+  const tx = db.transaction(() => {
+    // an install from before this batch has neither column yet, and this runs before the rest of the
+    // schema additions, so add them here rather than failing on an older database
+    const cols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+    if (!cols.includes('failed_logins')) db.exec('ALTER TABLE users ADD COLUMN failed_logins INTEGER NOT NULL DEFAULT 0');
+    if (!cols.includes('locked_until')) db.exec('ALTER TABLE users ADD COLUMN locked_until TEXT');
+    up.run('idle_logout_minutes', '0');
+    up.run('lockout_enabled', '0');
+    const freed = db.prepare('UPDATE users SET failed_logins=0, locked_until=NULL WHERE failed_logins<>0 OR locked_until IS NOT NULL').run().changes;
+    up.run('security_defaults_v2', '1');
+    db.__securityDefaults = { freed };
+  });
+  tx();
 }
 
 /* The display name of the two shipped accounts follows ACCOUNTS on every open, so an older
@@ -134,7 +158,8 @@ function seed(db) {
       max_discount_amount_cents: '10000',
       allow_negative_stock: '0',
       invoice_prefix: 'INV-',
-      idle_logout_minutes: '15',
+      idle_logout_minutes: '0',
+      lockout_enabled: '0',
       currency: 'EGP',
     };
     for (const [k, v] of Object.entries(settings)) s.run(k, String(v));

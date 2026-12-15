@@ -236,7 +236,7 @@
      A counter is left unattended with a session open. After the configured idle minutes the session
      is signed out, but never while an invoice is open or a dialog is up: losing a half-typed sale
      would be worse than leaving the screen unlocked for another minute. */
-  const IDLE_DEFAULT_MINUTES = 15;
+  const IDLE_DEFAULT_MINUTES = 0;
   let idleTimer = null;
   let lastActivity = Date.now();
   const idleMinutes = () => {
@@ -1072,8 +1072,10 @@
         <div class="set-card"><div class="panel-head"><h3>بيانات المحل</h3></div><div class="panel-body">
           ${f('اسم المحل', 'sName', s.store_name)}${f('التليفون', 'sPhone', s.store_phone)}${f('العنوان', 'sAddr', s.store_address)}</div></div>
         <div class="set-card"><div class="panel-head"><h3>الأمان</h3></div><div class="panel-body">
-          ${f('تسجيل الخروج التلقائي بعد سكون (دقيقة، 0 = مقفول)', 'sIdle', s.idle_logout_minutes == null ? '15' : s.idle_logout_minutes)}
-          <p class="pane-hint">لو الجهاز ساب مفتوح من غير حركة، البرنامج بيخرج من الحساب لوحده بعد المدة دي. مش بيخرج وفيه فاتورة مفتوحة أو نافذة مفتوحة، عشان ما يضيعش شغل.</p></div></div>
+          ${f('تسجيل الخروج التلقائي بعد سكون (دقيقة، 0 = مقفول)', 'sIdle', s.idle_logout_minutes == null ? '0' : s.idle_logout_minutes)}
+          <p class="pane-hint">مقفول افتراضيًا: البرنامج ما بيخرجش من الحساب لوحده. لو خليته رقم، بيخرج بعد المدة دي من غير حركة، ومش بيخرج وفيه فاتورة مفتوحة أو نافذة مفتوحة عشان ما يضيعش شغل.</p>
+          ${f('قفل الحساب بعد 5 محاولات كلمة سر غلط (0 = مقفول، 1 = مفعّل)', 'sLockout', s.lockout_enabled == null ? '0' : s.lockout_enabled)}
+          <p class="pane-hint">مقفول افتراضيًا: كلمة السر الغلط بتطلع رسالة وخلاص، ومفيش قفل. لو فتحته، الحساب بيتقفل 5 دقايق بعد 5 محاولات غلط، ومدير المحل يقدر يفتحه من شاشة المستخدمين.</p></div></div>
       </div>
       <div class="mhead-acts" style="justify-content:flex-end"><button class="pay-btn" id="saveSettings">حفظ الإعدادات</button></div>`;
     renderUsersCard();
@@ -1306,6 +1308,7 @@
       vat_enabled: $('#sVat').value, vat_percent: $('#sVatPct').value,
       store_name: $('#sName').value, store_phone: $('#sPhone').value, store_address: $('#sAddr').value,
       idle_logout_minutes: String(Math.max(0, Math.round(Number($('#sIdle') && $('#sIdle').value || 0)))),
+      lockout_enabled: String(Number($('#sLockout') && $('#sLockout').value || 0) ? 1 : 0),
     };
     const r = await api('settings.update', { patch });
     if (r.ok) { state.settings = r.settings; toast('الإعدادات اتحفظت'); }
