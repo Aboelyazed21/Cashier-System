@@ -1120,9 +1120,28 @@
       toast(r.warning ? 'اتستوردت البيانات. ' + r.warning : 'اتستوردت البيانات.. هيعاد التشغيل');
       setTimeout(() => location.reload(), r.warning ? 2500 : 900);
     };
-    $('#bkFolder').onclick = async () => { const r = await window.webBackup.chooseFolder(); toast(r.ok ? 'المجلد اتحدد: ' + r.name : r.error, !r.ok); renderBackupCard(); };
+    $('#bkFolder').onclick = async () => {
+      const r = await window.webBackup.chooseFolder();
+      toast(r.ok ? 'المجلد اتحدد: ' + r.name + (r.wrote ? ' واتكتبت أول نسخة فيه' : ' — النسخة محتاجة إذن الحفظ') : r.error, !r.ok);
+      renderBackupCard();
+    };
     if ($('#bkAllow')) $('#bkAllow').onclick = async () => { const r = await window.webBackup.allowFolder(); toast(r.ok ? 'تمام' : (r.error || 'مشكلة'), !r.ok); renderBackupCard(); };
-    $('#bkNow').onclick = async () => { await window.__autoSnapshot('manual', true); toast('اتعملت نسخة تلقائية'); renderBackupCard(); };
+    /* the toast has to say where the copy actually landed: an in-browser snapshot is not a file on
+       the disk, and a folder that lost its permission writes nothing */
+    $('#bkNow').onclick = async () => {
+      const r = await window.__autoSnapshot('manual', true);
+      const hasFolder = !!(r && r.folder);      /* a folder is chosen */
+      const wrote = !!(r && r.written);         /* a file actually landed in it */
+      let msg = 'اتعملت نسخة جوه المتصفح';
+      let bad = false;
+      if (wrote) msg += '، واتكتب ملف في المجلد';
+      else if (hasFolder) {
+        msg = 'اتعملت نسخة جوه المتصفح، بس ملف المجلد ما اتكتبش: المتصفح محتاج إذنك تاني — دوس "السماح بالحفظ في المجلد"';
+        bad = true;
+      } else msg += '، ومفيش مجلد متحدد فمفيش ملف على القرص';
+      toast(msg, bad);
+      renderBackupCard();
+    };
     $$('[data-bkrestore]').forEach((b) => { b.onclick = async () => {
       if (!confirm('الاسترجاع هيستبدل بيانات الجهاز ده بالنسخة دي. نكمل؟')) return;
       const r = await window.webBackup.restoreAuto(b.dataset.bkrestore);
