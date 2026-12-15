@@ -960,7 +960,10 @@
       fr.readAsDataURL(f);
     });
     $('#pImageDel').addEventListener('click', async () => {
-      if (state._image) await api('images.remove', { image: state._image });
+      if (state._image) {
+        const rm = await api('images.remove', { image: state._image });
+        if (!rm.ok) { toast(rm.error || 'الصورة ما اتشالتش', true); return; }
+      }
       state._image = null;
       $('#imgPrev').innerHTML = PLACEHOLDER;
       $('#pImageDel').hidden = true;
@@ -1380,19 +1383,24 @@
     state.discount = p.discount_cents || 0;
     state.clientToken = null;
     closeModal();
-    await api('held.drop', { id });
+    const dropped = await api('held.drop', { id });
     state.held = await api('held.list');
     setView('cashier');
     applyLevel(state.priceLevel);
     renderCart();
-    toast('الفاتورة رجعت للسلة');
+    /* one message, after the cart is back: if the held row could not be removed the cashier is told,
+       because resuming it again would sell the same lines twice */
+    toast(dropped.ok ? 'الفاتورة رجعت للسلة' : 'الفاتورة رجعت للسلة بس ما اتشالتش من المعلقة: ' + (dropped.error || ''), !dropped.ok);
   };
 
   const holdCurrent = async () => {
     if (!state.cart.length) return;
     const t = cartTotals();
     const label = 'فاتورة ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' — ' + money(t.total) + ' ج.م';
-    await api('held.save', { label, items: state.cart, price_level: state.priceLevel, discount_cents: state.discount, customer_id: state.pay.customer_id });
+    const saved = await api('held.save', { label, items: state.cart, price_level: state.priceLevel, discount_cents: state.discount, customer_id: state.pay.customer_id });
+    /* the cart is only emptied once the shop's held list really has it: clearing first and then
+       failing would lose the lines the cashier just scanned, with a message saying they were kept */
+    if (!saved.ok) { toast(saved.error || 'الفاتورة ما اتعُلقتش — السلة زي ما هي', true); return; }
     state.cart = []; state.discount = 0; state.clientToken = null;
     state.held = await api('held.list');
     renderCart();
