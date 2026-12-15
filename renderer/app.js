@@ -2351,6 +2351,19 @@
     });
     document.addEventListener('click', async (e) => {
       const t = e.target;
+      /* The category controls were only wired inside the modal layer's own listener, so clicking them
+         on the page did nothing at all. They are handled here, where the click actually arrives. */
+      const delCat = t.closest('[data-delcat]');
+      if (delCat) {
+        const r = await api('categories.delete', { id: delCat.dataset.delcat });
+        if (!r.ok) { toast(r.error, true); return; }
+        await reloadData(); renderCategories(); toast('التصنيف اتحذف'); return;
+      }
+      const editCatBtn = t.closest('[data-editcat]');
+      if (editCatBtn) { catPrompt('تعديل تصنيف', editCatBtn.dataset.name, (name) => api('categories.save', { category: { id: Number(editCatBtn.dataset.editcat), name } })); return; }
+      const addSubBtn = t.closest('[data-addsub]');
+      if (addSubBtn) { catPrompt('تصنيف فرعي جديد', '', (name) => api('categories.save', { category: { name, parent_id: Number(addSubBtn.dataset.addsub) } })); return; }
+      if (t.id === 'newCat') { catPrompt('تصنيف رئيسي جديد', '', (name) => api('categories.save', { category: { name } })); return; }
       if (t.id === 'newProduct') { productForm(null); return; }
       if (t.id === 'newCol' || t.id === 'colBtn') { collectModal(); return; }
       if (t.id === 'newCust') { openModal(`<div class="modal-head"><div><h3>عميل جديد</h3></div><button class="icon-btn" data-close>×</button></div>
