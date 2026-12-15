@@ -32,6 +32,10 @@
     clearTimeout(toast._t);
     toast._t = setTimeout(() => (t.hidden = true), 2600);
   };
+  /* the delete guards on the supplier and customer rows answer through this; it was called in four
+     places but never defined, so pressing حذف on a supplier or customer that still owes money threw
+     and said nothing at all */
+  const showErr = (msg) => toast(msg || 'مشكلة', true);
 
   const state = {
     user: null, view: 'cashier', products: [], cats: [], units: [], customers: [],
