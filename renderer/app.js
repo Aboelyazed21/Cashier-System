@@ -1079,7 +1079,7 @@
       <h4 class="ex-h">النسخ التلقائي</h4>
       <p class="pane-hint" style="margin-top:0">البرنامج بيعمل نسخة تلقائية حول ما تفتح (لو عدى يوم تقريبًا على آخر واحدة) وبيحفظ برضه ٥ نسخ جوه المتصفح${i.canFolder ? '' : ' (اختيار المجلد شغال في Chrome وEdge على الكمبيوتر بس)'}. النسخ التلقائي بيشتغل والمتصفح مقفول بس.</p>
       <p class="pane-hint">المجلد: <b>${i.folder ? esc(i.folder) : 'لسه ما اتحددش'}</b>${i.needPerm ? ' — المتصفح محتاج إذنك تاني' : ''}</p>
-      <div class="modal-actions" style="justify-content:flex-start;flex-wrap:wrap"><button class="ghost-btn" id="bkFolder"${i.canFolder ? '' : ' disabled'}>اختيار مجلد للنسخ</button>${i.needPerm ? '<button class="pay-btn" id="bkAllow">السماح بالحفظ في المجلد</button>' : ''}<button class="ghost-btn" id="bkNow">نسخة تلقائية الآن</button></div>
+      <div class="backup-actions"><button class="ghost-btn" id="bkFolder"${i.canFolder ? '' : ' disabled'}>اختيار مجلد للنسخ</button>${i.needPerm ? '<button class="pay-btn" id="bkAllow">السماح بالحفظ في المجلد</button>' : ''}<button class="ghost-btn" id="bkNow">نسخة تلقائية الآن</button></div>
       ${autos.length ? `<div class="receipt-lite" style="margin-top:10px">${autos.map((a) => `<div class="rl-row"><span>${when(a.at)} • ${a.reason === 'shift-close' ? 'قفل وردية' : a.reason === 'startup' ? 'بداية تشغيل' : 'يدوي'} • ${mb(a.size)} ميجا</span><button class="mini-btn" data-bkrestore="${esc(a.key)}">استرجاع</button></div>`).join('')}</div>` : ''}
 
       <h4 class="ex-h" style="margin-top:16px">Google Drive (نسخة احتياطية سحابية)</h4>
