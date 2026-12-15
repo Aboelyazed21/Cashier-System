@@ -178,14 +178,15 @@
   };
   wireInstallPill();
 
-  /* three login directions live in the build at once, chosen by ?design=a|b|c, so a pick can be shipped
-     by changing one default rather than by merging a design back in. The markup is shared; only the
-     stylesheet of the chosen direction applies. */
+  /* four login directions live in the build at once. B, the dark premium direction the shop picked, is
+     what the page renders with no query string; ?design=a|a2|c still opens the others for comparison.
+     The markup is shared; only the stylesheet of the chosen direction applies. */
+  const DEFAULT_LOGIN_DESIGN = 'b';
   const loginDesign = () => {
     const screen = $('#loginScreen');
     if (!screen) return;
     const wanted = (new URLSearchParams(location.search).get('design') || '').toLowerCase();
-    const design = ['a', 'a2', 'b', 'c'].includes(wanted) ? wanted : 'a';
+    const design = ['a', 'a2', 'b', 'c'].includes(wanted) ? wanted : DEFAULT_LOGIN_DESIGN;
     screen.dataset.design = design;
     document.documentElement.dataset.loginDesign = design;
     /* A2 puts the three features in a row under the card instead of a list on the panel, so the row
