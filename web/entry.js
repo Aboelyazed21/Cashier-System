@@ -146,7 +146,139 @@ async function restoreDocument(doc, v) {
 /* file names carry the shop's own clock, not UTC: 08:56 in Cairo should not produce a 06:56 file */
 const stamp = () => { const d = new Date(); const p = (n) => String(n).padStart(2, '0');
   return '' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()); };
+/* ---------- the whole database as one Excel workbook ----------
+   For the shop owner and his accountant, who do not read SQLite: one file, one sheet per table, Arabic
+   sheet names and Arabic headers, right to left, numbers as numbers and dates as dates. Password hashes
+   and session tokens are never read here, so they cannot appear in the file. */
+async function buildAllSheets() {
+  await ready;
+  const all = (sql) => { try { return state.handle.prepare(sql).all(); } catch (e) { return []; } };
+  const money = (v) => (v === null || v === undefined ? null : Math.round(Number(v)) / 100);
+  const qty = (v) => (v === null || v === undefined ? null : Math.round(Number(v)) / 1000);
+  const dt = (v) => { if (!v) return null; const d = new Date(v); return isNaN(d.getTime()) ? null : d; };
+  const yes = (v) => (Number(v) === 1 ? 'نعم' : 'لا');
+  const kindText = { purchase: 'شراء', sale: 'بيع', adjustment: 'تعديل مخزون', return: 'مرتجع', opening: 'رصيد افتتاحي', stocktake: 'جرد', exchange: 'استبدال', purchase_return: 'مرتجع مشتريات' };
+  const cashKind = { opening: 'رصيد افتتاحي', sale: 'بيع', collection: 'تحصيل', deposit: 'إيداع', withdrawal: 'سحب', expense: 'مصروف', supplier_payment: 'سداد مورد', purchase: 'مشتريات', return: 'مرتجع' };
+  const methodText = { cash: 'نقدي', card: 'كارت', credit: 'آجل', wallet: 'محفظة', mixed: 'مختلط' };
+  const invType = { sale: 'بيع', sale_return: 'مرتجع بيع', purchase: 'مشتريات' };
+  const summary = (a) => {
+    try { if (typeof window.__auditSummary === 'function') return window.__auditSummary(a); } catch (e) {}
+    return String(a.action || '');
+  };
+
+  const products = all(`SELECT p.*, c.name AS category_name, s.name AS sub_name, u.name AS unit_name,
+      COALESCE(st.qty_milli,0) AS stock_milli FROM products p
+      LEFT JOIN categories c ON c.id=p.category_id LEFT JOIN categories s ON s.id=p.subcategory_id
+      LEFT JOIN units u ON u.id=p.unit_id LEFT JOIN stock st ON st.product_id=p.id AND st.warehouse_id=1
+      ORDER BY p.id`);
+  const invoices = all(`SELECT i.*, c.name AS customer_name, u.name AS user_name FROM invoices i
+      LEFT JOIN customers c ON c.id=i.customer_id LEFT JOIN users u ON u.id=i.user_id ORDER BY i.id`);
+  const lines = all(`SELECT l.*, i.number AS invoice_number, p.name AS product_name FROM invoice_lines l
+      LEFT JOIN invoices i ON i.id=l.invoice_id LEFT JOIN products p ON p.id=l.product_id ORDER BY l.id`);
+  const customers = all('SELECT * FROM customers ORDER BY id');
+  const suppliers = all('SELECT * FROM suppliers ORDER BY id');
+  const purchases = all(`SELECT p.*, s.name AS supplier_name FROM purchases p
+      LEFT JOIN suppliers s ON s.id=p.supplier_id ORDER BY p.id`);
+  const purLines = all(`SELECT l.*, p.number AS purchase_number, pr.name AS product_name FROM purchase_lines l
+      LEFT JOIN purchases p ON p.id=l.purchase_id LEFT JOIN products pr ON pr.id=l.product_id ORDER BY l.id`);
+  const expenses = all(`SELECT e.*, c.name AS category_name, u.name AS user_name FROM expenses e
+      LEFT JOIN expense_categories c ON c.id=e.category_id LEFT JOIN users u ON u.id=e.user_id ORDER BY e.id`);
+  const expCats = all(`SELECT c.*, (SELECT COUNT(*) FROM expenses e WHERE e.category_id=c.id) AS used FROM expense_categories c ORDER BY c.id`);
+  const movements = all(`SELECT m.*, p.name AS product_name, p.sku FROM stock_movements m
+      LEFT JOIN products p ON p.id=m.product_id ORDER BY m.id`);
+  const cash = all(`SELECT m.*, u.name AS user_name FROM cashbox_movements m
+      LEFT JOIN users u ON u.id=m.user_id ORDER BY m.id`);
+  const shifts = all(`SELECT s.*, u.name AS user_name FROM shifts s LEFT JOIN users u ON u.id=s.user_id ORDER BY s.id`);
+  const saleReturns = all(`SELECT r.*, i.number AS invoice_number, c.name AS customer_name FROM sale_returns r
+      LEFT JOIN invoices i ON i.id=r.invoice_id LEFT JOIN customers c ON c.id=r.customer_id ORDER BY r.id`);
+  const purReturns = all(`SELECT r.*, p.number AS purchase_number, s.name AS supplier_name FROM purchase_returns r
+      LEFT JOIN purchases p ON p.id=r.purchase_id LEFT JOIN suppliers s ON s.id=r.supplier_id ORDER BY r.id`);
+  const payments = all(`SELECT p.*, c.name AS customer_name, u.name AS user_name FROM customer_payments p
+      LEFT JOIN customers c ON c.id=p.customer_id LEFT JOIN users u ON u.id=p.user_id ORDER BY p.id`);
+  const auditRows = all('SELECT a.*, u.name AS user_name FROM audit_log a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id');
+  const settings = all('SELECT key, value FROM settings ORDER BY key');
+  const settingLabel = { store_name: 'اسم المحل', store_phone: 'تليفون المحل', store_address: 'عنوان المحل', vat_enabled: 'الضريبة مفعلة', vat_percent: 'نسبة الضريبة', stagnant_days: 'أيام الركود', max_discount_percent: 'أقصى نسبة خصم', max_discount_amount_cents: 'أقصى مبلغ خصم', allow_negative_stock: 'البيع بالسالب', invoice_prefix: 'بادئة الفواتير', idle_logout_minutes: 'الخروج التلقائي (دقيقة)', lockout_enabled: 'قفل الحساب', currency: 'العملة', receipt_width_dots: 'عرض الإيصال', setup_needed: 'محتاج إعداد أول مرة' };
+
+  /* the column names of every sheet, so a sheet with no rows still opens with its headers */
+  const HEADERS = {
+    'الأصناف': ['الكود', 'الباركود', 'الاسم', 'التصنيف', 'التصنيف الفرعي', 'العلامة التجارية', 'الوحدة', 'سعر الشراء', 'سعر البيع', 'التكلفة', 'المخزون', 'الحد الأدنى', 'مكان التخزين', 'مفعّل'],
+    'الفواتير': ['الرقم', 'النوع', 'التاريخ', 'العميل', 'الكاشير', 'المجموع', 'الخصم', 'الإجمالي', 'مدفوع كاش', 'مدفوع كارت', 'آجل', 'التكلفة', 'الحالة'],
+    'بنود الفواتير': ['الفاتورة', 'المنتج', 'الكمية', 'السعر', 'التكلفة', 'الإجمالي'],
+    'العملاء': ['الاسم', 'التليفون', 'العنوان', 'النوع', 'حد الائتمان', 'المديونية', 'مفعّل'],
+    'الموردين': ['الاسم', 'التليفون', 'العنوان', 'الرصيد', 'مفعّل'],
+    'المشتريات': ['الرقم', 'التاريخ', 'المورد', 'الإجمالي', 'المدفوع', 'الآجل', 'الطريقة'],
+    'بنود المشتريات': ['الفاتورة', 'المنتج', 'الكمية', 'سعر الشراء', 'الإجمالي'],
+    'المصروفات': ['التاريخ', 'التصنيف', 'المبلغ', 'الطريقة', 'ملاحظة', 'المستخدم'],
+    'تصنيفات المصروفات': ['التصنيف', 'عدد المصروفات'],
+    'حركة المخزون': ['التاريخ', 'المنتج', 'النوع', 'الكمية', 'ملاحظة'],
+    'الخزينة': ['التاريخ', 'النوع', 'الطريقة', 'المبلغ', 'البيان', 'المستخدم'],
+    'الورديات': ['رقم', 'بدأت', 'انتهت', 'المستخدم', 'الرصيد الافتتاحي', 'المتوقع', 'المعدود', 'الفرق', 'السبب', 'الحالة'],
+    'المرتجعات': ['النوع', 'الرقم', 'التاريخ', 'الفاتورة', 'العميل', 'القيمة', 'السبب'],
+    'التحصيل': ['الرقم', 'التاريخ', 'العميل', 'المبلغ', 'الطريقة', 'ملاحظة', 'المستخدم'],
+    'سجل التدقيق': ['التاريخ', 'المستخدم', 'العملية', 'التفاصيل'],
+    'الإعدادات': ['الإعداد', 'القيمة'],
+  };
+  return [
+    { name: 'الأصناف', header: HEADERS['الأصناف'], widths: [12, 16, 34, 18, 16, 14, 12, 12, 12, 12, 10, 10, 12, 8], rows: products.map((p) => ({
+      'الكود': p.sku, 'الباركود': p.barcode || '', 'الاسم': p.name, 'التصنيف': p.category_name || '', 'التصنيف الفرعي': p.sub_name || '',
+      'العلامة التجارية': p.brand || '', 'الوحدة': p.unit_name || '', 'سعر الشراء': money(p.purchase_price_cents), 'سعر البيع': money(p.retail_price_cents),
+      'التكلفة': money(p.cost_cents), 'المخزون': qty(p.stock_milli), 'الحد الأدنى': qty(p.min_stock_milli), 'مكان التخزين': p.storage_location || '', 'مفعّل': yes(p.is_active) })) },
+    { name: 'الفواتير', header: HEADERS['الفواتير'], widths: [14, 10, 18, 24, 14, 12, 12, 12, 12, 12, 12, 12, 10], rows: invoices.map((i) => ({
+      'الرقم': i.number, 'النوع': invType[i.type] || i.type, 'التاريخ': dt(i.created_at), 'العميل': i.customer_name || 'بيع نقدي', 'الكاشير': i.user_name || '',
+      'المجموع': money(i.subtotal_cents), 'الخصم': money(i.discount_cents), 'الإجمالي': money(i.total_cents), 'مدفوع كاش': money(i.paid_cash_cents),
+      'مدفوع كارت': money(i.paid_card_cents), 'آجل': money(i.credit_cents), 'التكلفة': money(i.cost_cents), 'الحالة': i.status === 'cancelled' ? 'ملغية' : 'مؤكدة' })) },
+    { name: 'بنود الفواتير', header: HEADERS['بنود الفواتير'], widths: [14, 34, 10, 12, 12, 12], rows: lines.map((l) => ({
+      'الفاتورة': l.invoice_number || '', 'المنتج': l.product_name || '', 'الكمية': qty(l.qty_milli), 'السعر': money(l.unit_price_cents),
+      'التكلفة': money(l.unit_cost_cents), 'الإجمالي': money(l.line_total_cents) })) },
+    { name: 'العملاء', header: HEADERS['العملاء'], widths: [26, 16, 26, 18, 14, 14, 8], rows: customers.map((c) => ({
+      'الاسم': c.name, 'التليفون': c.phone || '', 'العنوان': c.address || '', 'النوع': c.customer_type === 'craftsman' ? 'صاحب صنعة' : c.customer_type === 'contractor' ? 'مقاول' : 'عميل عادي',
+      'حد الائتمان': money(c.credit_limit_cents), 'المديونية': money(c.balance_cents), 'مفعّل': yes(c.is_active) })) },
+    { name: 'الموردين', header: HEADERS['الموردين'], widths: [26, 16, 26, 14, 8], rows: suppliers.map((s) => ({
+      'الاسم': s.name, 'التليفون': s.phone || '', 'العنوان': s.address || '', 'الرصيد': money(s.balance_cents), 'مفعّل': yes(s.is_active) })) },
+    { name: 'المشتريات', header: HEADERS['المشتريات'], widths: [14, 18, 24, 12, 12, 12, 12], rows: purchases.map((p) => ({
+      'الرقم': p.number, 'التاريخ': dt(p.created_at), 'المورد': p.supplier_name || '', 'الإجمالي': money(p.total_cents),
+      'المدفوع': money(p.paid_cents), 'الآجل': money(p.credit_cents), 'الطريقة': methodText[p.pay_method] || p.pay_method || '' })) },
+    { name: 'بنود المشتريات', header: HEADERS['بنود المشتريات'], widths: [14, 34, 10, 12, 12], rows: purLines.map((l) => ({
+      'الفاتورة': l.purchase_number || '', 'المنتج': l.product_name || '', 'الكمية': qty(l.qty_milli),
+      'سعر الشراء': money(l.unit_cost_cents), 'الإجمالي': money(l.line_total_cents) })) },
+    { name: 'المصروفات', header: HEADERS['المصروفات'], widths: [18, 20, 12, 12, 30, 14], rows: expenses.map((e) => ({
+      'التاريخ': dt(e.spent_at || e.created_at), 'التصنيف': e.category_name || '', 'المبلغ': money(e.amount_cents),
+      'الطريقة': methodText[e.method] || e.method || '', 'ملاحظة': e.note || '', 'المستخدم': e.user_name || '' })) },
+    { name: 'تصنيفات المصروفات', header: HEADERS['تصنيفات المصروفات'], widths: [26, 12], rows: expCats.map((c) => ({ 'التصنيف': c.name, 'عدد المصروفات': c.used || 0 })) },
+    { name: 'حركة المخزون', header: HEADERS['حركة المخزون'], widths: [18, 34, 14, 10, 30], rows: movements.map((m) => ({
+      'التاريخ': dt(m.created_at), 'المنتج': m.product_name || '', 'النوع': kindText[m.kind] || m.kind,
+      'الكمية': qty(m.qty_milli), 'ملاحظة': m.note || '' })) },
+    { name: 'الخزينة', header: HEADERS['الخزينة'], widths: [18, 14, 12, 12, 30, 14], rows: cash.map((m) => ({
+      'التاريخ': dt(m.created_at), 'النوع': cashKind[m.kind] || m.kind, 'الطريقة': methodText[m.method] || m.method || '',
+      'المبلغ': money(m.amount_cents), 'البيان': m.note || '', 'المستخدم': m.user_name || '' })) },
+    { name: 'الورديات', header: HEADERS['الورديات'], widths: [8, 18, 18, 14, 14, 14, 14, 12, 26, 10], rows: shifts.map((s) => ({
+      'رقم': s.id, 'بدأت': dt(s.opened_at), 'انتهت': dt(s.closed_at), 'المستخدم': s.user_name || '',
+      'الرصيد الافتتاحي': money(s.opening_cash_cents), 'المتوقع': money(s.expected_cash_cents), 'المعدود': money(s.counted_cash_cents),
+      'الفرق': money(s.difference_cents), 'السبب': s.difference_reason || '', 'الحالة': s.status === 'open' ? 'مفتوحة' : 'مقفولة' })) },
+    { name: 'المرتجعات', header: HEADERS['المرتجعات'], widths: [14, 14, 18, 16, 24, 12, 26], rows: [
+      ...saleReturns.map((r) => ({ 'النوع': 'مرتجع بيع', 'الرقم': r.number, 'التاريخ': dt(r.created_at), 'الفاتورة': r.invoice_number || '', 'العميل': r.customer_name || '', 'القيمة': money(r.total_cents), 'السبب': r.reason || '' })),
+      ...purReturns.map((r) => ({ 'النوع': 'مرتجع مشتريات', 'الرقم': r.number, 'التاريخ': dt(r.created_at), 'الفاتورة': r.purchase_number || '', 'العميل': r.supplier_name || '', 'القيمة': money(r.total_cents), 'السبب': r.reason || '' })),
+    ] },
+    { name: 'التحصيل', header: HEADERS['التحصيل'], widths: [14, 18, 26, 12, 12, 26, 14], rows: payments.map((p) => ({
+      'الرقم': p.number, 'التاريخ': dt(p.created_at), 'العميل': p.customer_name || '', 'المبلغ': money(p.amount_cents),
+      'الطريقة': methodText[p.method] || p.method || '', 'ملاحظة': p.note || '', 'المستخدم': p.user_name || '' })) },
+    { name: 'سجل التدقيق', header: HEADERS['سجل التدقيق'], widths: [18, 14, 20, 80], rows: auditRows.map((a) => ({
+      'التاريخ': dt(a.created_at), 'المستخدم': a.user_name || '', 'العملية': a.action, 'التفاصيل': summary(a) })) },
+    { name: 'الإعدادات', header: HEADERS['الإعدادات'], widths: [28, 34], rows: settings.map((s) => ({ 'الإعداد': settingLabel[s.key] || s.key, 'القيمة': s.value })) },
+  ];
+}
+
 window.webBackup = {
+  /* the whole database as a workbook the shop's accountant can open in Excel or Google Sheets */
+  async exportAll() {
+    await ready;
+    if (!window.webExcel || !window.webExcel.downloadBook) return { ok: false, error: 'ملف Excel مش متاح' };
+    const sheets = await buildAllSheets();
+    const name = 'نسخة-البيانات-' + stamp() + '.xlsx';
+    const counts = await window.webExcel.downloadBook(name, sheets);
+    localStorage.setItem('last_excel_backup_at', new Date().toISOString());
+    return { ok: true, sheets: counts, total: counts.reduce((n, s) => n + s.rows, 0), name };
+  },
   async export() {
     await ready;
     const bytes = state.db.export(); state.db.exec('PRAGMA foreign_keys = ON');
@@ -368,4 +500,4 @@ ready.catch((e) => { window.__bootError = e; console.error(e); });
 /* ---------- Excel (library loads only when first used) ---------- */
 let xlP = null;
 const xl = () => xlP || (xlP = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'excel.js'; s.onload = () => res(window.__xlsx); s.onerror = () => rej(new Error('تعذر تحميل مكتبة Excel')); document.head.appendChild(s); }));
-window.webExcel = { parse: async (f) => (await xl()).parse(f), download: async (n, s) => (await xl()).download(n, s) };
+window.webExcel = { parse: async (f) => (await xl()).parse(f), download: async (n, s) => (await xl()).download(n, s), downloadBook: async (n, s) => (await xl()).downloadBook(n, s) };

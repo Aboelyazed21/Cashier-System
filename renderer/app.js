@@ -961,6 +961,8 @@
     if (pairs.length) return pairs.map((p) => p.label + ': ' + p.value).join('، ');
     return actionLabel(a);
   };
+  /* the Excel backup writes the same sentence into its سجل التدقيق sheet */
+  window.__auditSummary = auditSummary;
   /* the expanded panel: labelled fields, before/after turned into "من … لـ …", never JSON */
   const detailPairs = (a) => {
     const d = auditObj(a);
@@ -1358,6 +1360,9 @@
       <p class="pane-hint">آخر نسخة يدوية: <b>${when(i.lastBackup)}</b><br>آخر نسخة تلقائية: <b>${when(i.lastAuto)}</b><br>التخزين الدائم: <b>${i.persisted ? 'مفعّل' : 'مش مفعّل (المتصفح ممكن يمسح البيانات لو المساحة قلت)'}</b>${i.usage != null ? `<br>المساحة المستخدمة: <b>${mb(i.usage)} ميجا</b>` : ''}</p>
       <div class="backup-actions"><button class="pay-btn" id="bkExport">تنزيل نسخة احتياطية</button>
       <label class="ghost-btn" style="cursor:pointer">استرجاع من ملف<input type="file" id="bkImport" accept=".sqlite,.db,application/x-sqlite3" hidden></label></div>
+      <h4 class="ex-h">نسخة Excel لكل البيانات</h4>
+      <p class="pane-hint" style="margin-top:0">ملف Excel واحد، فيه شيت لكل جدول (الأصناف، الفواتير وبنودها، العملاء، الموردين، المشتريات، المصروفات، الخزينة، الورديات، المرتجعات، التحصيل، حركة المخزون، سجل التدقيق والإعدادات) بعناوين عربي من اليمين للشمال. الأرقام أرقام والتواريخ تواريخ، فتقدر تجمع وترتب في Excel أو Google Sheets. مفيش فيه كلمات سر ولا أي حاجة تخص الدخول.</p>
+      <div class="backup-actions"><button class="pay-btn" id="bkExportAll">تنزيل نسخة Excel</button></div>
       <h4 class="ex-h">نسخة JSON (تتنقل بين الأجهزة والمتصفحات)</h4>
       <p class="pane-hint" style="margin-top:0">ملف واحد فيه كل حاجة: المستخدمين، الأصناف، الفواتير، الإعدادات وكل الجداول، مكتوب بصيغة تقدر تفتحها وتقراها. النسخة اللي فوق ملف قاعدة بيانات، ودي نفس البيانات في ملف JSON. على الجهاز الجديد: افتح البرنامج، وروح لنفس الشاشة، واستورد الملف.</p>
       <div class="backup-actions"><button class="pay-btn" id="bkExportJson">تنزيل نسخة JSON</button>
@@ -1392,6 +1397,13 @@
       if (!confirm('الاسترجاع هيستبدل كل بيانات الجهاز ده بالنسخة اللي اخترتها. نكمل؟')) { e.target.value = ''; return; }
       const r = await window.webBackup.import(f);
       if (r.ok) { toast('اتسترجعت النسخة.. هيعاد التشغيل'); setTimeout(() => location.reload(), 900); } else toast(r.error, true);
+    };
+    $('#bkExportAll').onclick = async () => {
+      const btn = $('#bkExportAll'); btn.disabled = true; const label = btn.textContent; btn.textContent = 'جاري تجهيز الملف…';
+      const r = await window.webBackup.exportAll();
+      btn.disabled = false; btn.textContent = label;
+      if (!r.ok) { toast(r.error || 'مشكلة في تجهيز الملف', true); return; }
+      toast('اتنزل ملف Excel فيه ' + r.sheets.length + ' شيت و' + r.total + ' صف');
     };
     $('#bkExportJson').onclick = async () => {
       const btn = $('#bkExportJson'); btn.disabled = true; btn.textContent = 'جاري التحضير...';
