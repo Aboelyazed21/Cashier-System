@@ -30,7 +30,7 @@ function build(db, opts = {}) {
     'shifts.list', 'shifts.any', 'cashbox.summary', 'cashbox.movements', 'cashbox.withdraw', 'cashbox.deposit',
     'expenses.list', 'expenses.create', 'expenses.update', 'expense_categories.list',
     'expense_categories.save', 'expense_categories.delete',
-    'reports.get', 'audit.list', 'users.list', 'users.save', 'users.resetPassword',
+    'reports.get', 'audit.list', 'users.list', 'users.save', 'users.resetPassword', 'users.unlock',
   ]);
 
   const H = {
@@ -40,6 +40,12 @@ function build(db, opts = {}) {
       return r;
     },
     'auth.resume': (p) => { const r = S.resumeSession(db, p && p.token); if (r.ok) session.user = r.user; return r; },
+    'auth.status': () => ({ ok: true, needsSetup: S.needsSetup(db) }),
+    'auth.setup': (p) => {
+      const r = S.createFirstAdmin(db, p || {});
+      if (r.ok) { session.user = r.user; r.token = S.createSession(db, r.user.id); }
+      return r;
+    },
     'auth.logout': (p) => { session.user = null; if (p && p.token) S.dropSession(db, p.token); return { ok: true }; },
     'auth.me': () => ({ ok: !!session.user, user: session.user }),
     'auth.verifyManager': (p) => S.verifyManager(db, p.password),
@@ -100,6 +106,7 @@ function build(db, opts = {}) {
     'users.list': () => S.listUsers(db),
     'users.save': (p) => S.saveUser(db, p, need()),
     'users.resetPassword': (p) => S.resetUserPassword(db, p, need()),
+    'users.unlock': (p) => S.unlockUser(db, p, need()),
     'exchange.create': (p) => S.commitExchange(db, p, need()),
     'products.import': (p) => S.importProducts(db, p, need()),
     'returns.sale.list': () => S.listSaleReturns(db),

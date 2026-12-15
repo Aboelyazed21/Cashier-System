@@ -13,9 +13,12 @@ function checkPassword(password, stored) {
   try { return bcrypt.compareSync(String(password), stored); } catch (e) { return false; }
 }
 
+/* The two accounts the app used to ship with. No password material lives here any more: a fresh
+   install has no users at all and asks the shop to create the manager account on first run, so this
+   list is only the identity used to rename those two rows on databases created before that change. */
 const ACCOUNTS = [
-  { id: 1, name: 'حماده', email: 'manager@hamada.app', role: 'admin', hash: "$2b$12$Bvd3MfyWyNVo3Oye89ooZ.RI1wSjN1Vh4o.tFqbzAuGMQbrKkhD4S" },
-  { id: 2, name: 'حماده', email: 'cashier@hamada.app', role: 'cashier', hash: "$2b$12$GmvEGv5X6CAUxWMsFv8OROuJ2/ToUQuP0f5idibQMdJ170LWYogf." },
+  { id: 1, name: 'حماده', email: 'manager@hamada.app', role: 'admin' },
+  { id: 2, name: 'حماده', email: 'cashier@hamada.app', role: 'cashier' },
 ];
 
 function open(file) {
@@ -104,8 +107,8 @@ function migrateAccounts(db) {
       id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
       role TEXT NOT NULL CHECK (role IN ('admin','cashier')), password_hash TEXT NOT NULL,
       is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)`);
-    const ins = db.prepare('INSERT INTO users_new (id, name, email, role, password_hash, is_active, created_at) VALUES (?,?,?,?,?,1,?)');
-    for (const a of ACCOUNTS) ins.run(a.id, a.name, a.email, a.role, a.hash, now());
+    /* the old rows only carried a PIN hash that this schema cannot carry over, so the table comes
+       back empty and the shop sets its manager password on the next start */
     db.exec('DROP TABLE users');
     db.exec('ALTER TABLE users_new RENAME TO users');
   });
@@ -131,12 +134,19 @@ function seed(db) {
       max_discount_amount_cents: '10000',
       allow_negative_stock: '0',
       invoice_prefix: 'INV-',
+      idle_logout_minutes: '15',
       currency: 'EGP',
     };
     for (const [k, v] of Object.entries(settings)) s.run(k, String(v));
 
+
+    /* The accounts exist as rows from the first run, because the opening stock, the demo shift and
+       the sample invoices are attributed to them. Their passwords are random bytes hashed here and
+       thrown away, so nothing usable is in this repository: the shop sets the manager password on
+       the setup screen, and the manager sets the cashier's from the users screen. */
     const u = db.prepare('INSERT INTO users (id, name, email, role, password_hash, is_active, created_at) VALUES (?,?,?,?,?,1,?)');
-    for (const a of ACCOUNTS) u.run(a.id, a.name, a.email, a.role, a.hash, now());
+    for (const a of ACCOUNTS) u.run(a.id, a.name, a.email, a.role, hashPassword(crypto.randomBytes(32).toString('hex')), now());
+    db.prepare("INSERT INTO settings (key, value) VALUES ('setup_needed', '1')").run();
 
     db.prepare('INSERT INTO warehouses (name, is_main, is_active) VALUES (?,1,1)').run('المخزن الرئيسي');
 

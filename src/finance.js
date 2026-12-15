@@ -532,6 +532,8 @@ function ensureSchema(db) {
     const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
     if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
   };
+  add('users', 'failed_logins', 'INTEGER NOT NULL DEFAULT 0');
+  add('users', 'locked_until', 'TEXT');
   add('shifts', 'expected_cash_cents', 'INTEGER');
   add('shifts', 'difference_cents', 'INTEGER');
   add('shifts', 'difference_reason', 'TEXT');

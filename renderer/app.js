@@ -229,6 +229,74 @@
     state.user = r.user;
     $('#loginScreen').hidden = true;
     await startAuthed();
+    startIdleWatch();
+  };
+
+  /* ---------- idle logout ----------
+     A counter is left unattended with a session open. After the configured idle minutes the session
+     is signed out, but never while an invoice is open or a dialog is up: losing a half-typed sale
+     would be worse than leaving the screen unlocked for another minute. */
+  const IDLE_DEFAULT_MINUTES = 15;
+  let idleTimer = null;
+  let lastActivity = Date.now();
+  const idleMinutes = () => {
+    const raw = state.settings && state.settings.idle_logout_minutes;
+    const n = Number(raw);
+    return Number.isFinite(n) && raw !== '' && raw != null ? n : IDLE_DEFAULT_MINUTES;
+  };
+  const markActivity = () => { lastActivity = Date.now(); };
+  const stopIdleWatch = () => {
+    if (idleTimer) clearInterval(idleTimer);
+    idleTimer = null;
+    ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach((ev) => document.removeEventListener(ev, markActivity));
+  };
+  const startIdleWatch = () => {
+    stopIdleWatch();
+    ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach((ev) => document.addEventListener(ev, markActivity, { passive: true }));
+    lastActivity = Date.now();
+    idleTimer = setInterval(async () => {
+      if (!state.user) return;
+      const mins = idleMinutes();
+      if (!mins || mins <= 0) return;
+      if (Date.now() - lastActivity < mins * 60000) return;
+      const modalOpen = $('#modalLayer') && !$('#modalLayer').hidden;
+      if (modalOpen || (state.cart && state.cart.length)) return;  /* never throw away work */
+      stopIdleWatch();
+      await api('auth.logout', { token: storedToken() });
+      try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
+      state.user = null; state.cart = []; state.discount = 0;
+      renderCart();
+      $('#railUser').textContent = 'دخول';
+      $('#loginScreen').hidden = false;
+      await showLogin('خرجت تلقائيًا بعد ' + mins + ' دقيقة من غير حركة، سجّل الدخول من تاني', true);
+    }, 20000);
+  };
+
+  /* ---------- first run ---------- */
+  const showSetup = () => {
+    $('#loginScreen').hidden = false;
+    const lf = $('#loginForm'); if (lf) lf.hidden = true;
+    const sf = $('#setupForm'); if (sf) sf.hidden = false;
+    const title = document.querySelector('.login-title');
+    const sub = document.querySelector('.login-sub');
+    if (title) title.textContent = 'أول تشغيل';
+    if (sub) sub.textContent = 'اعمل حساب المدير للمحل';
+    const first = $('#setupName'); if (first) first.focus();
+  };
+  const doSetup = async () => {
+    const btn = $('#setupBtn');
+    if (btn && btn.dataset.busy) return;
+    const err = $('#setupErr');
+    if (err) err.textContent = '';
+    const payload = { name: $('#setupName').value.trim(), email: $('#setupEmail').value.trim(), password: $('#setupPass').value, confirm: $('#setupConfirm').value };
+    if (btn) { btn.dataset.busy = '1'; btn.disabled = true; btn.textContent = 'جاري الإنشاء…'; }
+    const r = await api('auth.setup', payload);
+    if (btn) { delete btn.dataset.busy; btn.disabled = false; btn.textContent = 'إنشاء حساب المدير'; }
+    if (!r.ok) { if (err) err.textContent = r.error || 'مش قادر أعمل الحساب'; return; }
+    try { if (r.token) localStorage.setItem(TOKEN_KEY, r.token); localStorage.setItem(LAST_EMAIL_KEY, payload.email); } catch (e) {}
+    state.user = r.user;
+    $('#loginScreen').hidden = true;
+    await startAuthed();
   };
 
   const applyRole = () => {
@@ -1003,6 +1071,9 @@
           <p class="pane-hint">مقفولة افتراضيًا لحد ما وضع المحل الضريبي يتحدد.</p></div></div>
         <div class="set-card"><div class="panel-head"><h3>بيانات المحل</h3></div><div class="panel-body">
           ${f('اسم المحل', 'sName', s.store_name)}${f('التليفون', 'sPhone', s.store_phone)}${f('العنوان', 'sAddr', s.store_address)}</div></div>
+        <div class="set-card"><div class="panel-head"><h3>الأمان</h3></div><div class="panel-body">
+          ${f('تسجيل الخروج التلقائي بعد سكون (دقيقة، 0 = مقفول)', 'sIdle', s.idle_logout_minutes == null ? '15' : s.idle_logout_minutes)}
+          <p class="pane-hint">لو الجهاز ساب مفتوح من غير حركة، البرنامج بيخرج من الحساب لوحده بعد المدة دي. مش بيخرج وفيه فاتورة مفتوحة أو نافذة مفتوحة، عشان ما يضيعش شغل.</p></div></div>
       </div>
       <div class="mhead-acts" style="justify-content:flex-end"><button class="pay-btn" id="saveSettings">حفظ الإعدادات</button></div>`;
     renderUsersCard();
@@ -1020,8 +1091,12 @@
     const roleName = (r) => (r === 'admin' ? 'مدير المحل' : 'كاشير');
     card.innerHTML = `<div class="panel-head"><h3>المستخدمين والصلاحيات</h3><button class="ghost-btn" id="usrNew">+ حساب جديد</button></div><div class="panel-body">
       <p class="pane-hint" style="margin-top:0">مدير المحل بيضيف الكاشير ويحدد كلمة سره. كلمات السر بتتخزن مشفّرة ومحدش (ولا إنت) يقدر يشوفها بعد الحفظ، لو اتنست بتتعمل كلمة جديدة.</p>
-      <div class="receipt-lite">${list.map((u) => `<div class="rl-row" style="gap:10px;align-items:center;flex-wrap:wrap"><span><b>${esc(u.name)}</b> · <span dir="ltr">${esc(u.email)}</span> · ${roleName(u.role)}${u.is_active ? '' : ' · <b style="color:var(--danger,#b3261e)">معطّل</b>'}</span>
-        <span><button class="mini-btn" data-usredit="${u.id}">تعديل</button> <button class="mini-btn" data-usrpw="${u.id}">كلمة سر جديدة</button> <button class="mini-btn" data-usrtog="${u.id}">${u.is_active ? 'تعطيل' : 'تفعيل'}</button></span></div>`).join('')}</div></div>`;
+      <div class="receipt-lite">${list.map((u) => {
+        const locked = u.locked_until && u.locked_until > new Date().toISOString();
+        const state = locked ? ` · <b style="color:var(--danger,#b3261e)">مقفول لحد ${dtime(u.locked_until)}</b>` : (u.failed_logins ? ` · <b style="color:var(--amber,#b26b00)">محاولات غلط: ${u.failed_logins}</b>` : '');
+        return `<div class="rl-row" style="gap:10px;align-items:center;flex-wrap:wrap"><span><b>${esc(u.name)}</b> · <span dir="ltr">${esc(u.email)}</span> · ${roleName(u.role)}${u.is_active ? '' : ' · <b style="color:var(--danger,#b3261e)">معطّل</b>'}${state}</span>
+        <span><button class="mini-btn" data-usredit="${u.id}">تعديل</button> <button class="mini-btn" data-usrpw="${u.id}">كلمة سر جديدة</button> <button class="mini-btn" data-usrtog="${u.id}">${u.is_active ? 'تعطيل' : 'تفعيل'}</button>${locked || u.failed_logins ? ` <button class="mini-btn" data-unlock="${u.id}">فتح الحساب</button>` : ''}</span></div>`;
+      }).join('')}</div></div>`;
     const grid = $('#setPad .set-grid'); grid.insertBefore(card, grid.firstChild);
     const byId = (id) => list.find((u) => u.id === Number(id));
     const form = (u) => {
@@ -1040,6 +1115,11 @@
     };
     $('#usrNew').onclick = () => form(null);
     $$('[data-usredit]').forEach((b) => { b.onclick = () => form(byId(b.dataset.usredit)); });
+    $$('[data-unlock]').forEach((b) => { b.onclick = async () => {
+      const r = await api('users.unlock', { id: Number(b.dataset.unlock) });
+      toast(r.ok ? 'الحساب اتفتح' : r.error, !r.ok);
+      renderUsersCard();
+    }; });
     $$('[data-usrtog]').forEach((b) => { b.onclick = async () => {
       const u = byId(b.dataset.usrtog);
       const r = await api('users.save', { id: u.id, name: u.name, email: u.email, role: u.role, is_active: !u.is_active });
@@ -1057,6 +1137,29 @@
       };
     }; });
   };
+
+  /* A passphrase is typed into the app's own dialog, never into a browser prompt(), and it is never
+     stored anywhere: it goes straight into the key derivation and is dropped. */
+  const askPassphrase = (title, hint, withConfirm) => new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; resolve(v); };
+    openModal(`<div class="modal-head"><div><h3>${esc(title)}</h3><p>${esc(hint)}</p></div><button class="icon-btn" data-close>×</button></div>
+      <label class="fld"><span>كلمة السر (٨ حروف على الأقل)</span><input class="input" id="encPass" type="password" dir="ltr" autocomplete="new-password"></label>
+      ${withConfirm ? '<label class="fld"><span>تأكيد كلمة السر</span><input class="input" id="encPass2" type="password" dir="ltr" autocomplete="new-password"></label>' : ''}
+      <div class="pay-err" id="encErr"></div>
+      <div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="encGo">تأكيد</button></div>`);
+    const layer = $('#modalLayer');
+    layer.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => finish(null)));
+    $('#encGo').onclick = () => {
+      const p1 = $('#encPass').value;
+      const p2 = withConfirm ? $('#encPass2').value : p1;
+      if (String(p1).length < 8) { $('#encErr').textContent = 'كلمة السر لازم ٨ حروف على الأقل'; return; }
+      if (p1 !== p2) { $('#encErr').textContent = 'كلمتين السر مش زي بعض'; return; }
+      const v = p1;
+      closeModal();
+      finish(v);
+    };
+  });
 
   const renderBackupCard = async () => {
     const i = await window.webBackup.info();
@@ -1076,6 +1179,10 @@
       <p class="pane-hint" style="margin-top:0">ملف واحد فيه كل حاجة: المستخدمين، الأصناف، الفواتير، الإعدادات وكل الجداول، مكتوب بصيغة تقدر تفتحها وتقراها. النسخة اللي فوق ملف قاعدة بيانات، ودي نفس البيانات في ملف JSON. على الجهاز الجديد: افتح البرنامج، وروح لنفس الشاشة، واستورد الملف.</p>
       <div class="backup-actions"><button class="pay-btn" id="bkExportJson">تنزيل نسخة JSON</button>
       <label class="ghost-btn" style="cursor:pointer">استيراد من JSON<input type="file" id="bkImportJson" accept=".json,application/json" hidden></label></div>
+      <h4 class="ex-h">نسخة مشفرة بكلمة سر</h4>
+      <p class="pane-hint" style="margin-top:0">نفس البيانات بالظبط، بس مقفولة بكلمة سر بتختارها إنت (تشفير AES-GCM ومفتاح متولّد من كلمتك). لو الملف اتنسخ أو ضاع، محدش يقراه من غير الكلمة. لو نسيت الكلمة الملف مش هيتفتح — سجّلها في مكان آمن.</p>
+      <div class="backup-actions"><button class="pay-btn" id="bkExportEnc">تنزيل نسخة مشفرة</button>
+      <label class="ghost-btn" style="cursor:pointer">استيراد نسخة مشفرة<input type="file" id="bkImportEnc" accept=".enc,application/octet-stream" hidden></label></div>
       <h4 class="ex-h">النسخ التلقائي</h4>
       <p class="pane-hint" style="margin-top:0">البرنامج بيعمل نسخة تلقائية حول ما تفتح (لو عدى يوم تقريبًا على آخر واحدة) وبيحفظ برضه ٥ نسخ جوه المتصفح${i.canFolder ? '' : ' (اختيار المجلد شغال في Chrome وEdge على الكمبيوتر بس)'}. النسخ التلقائي بيشتغل والمتصفح مقفول بس.</p>
       <p class="pane-hint">المجلد: <b>${i.folder ? esc(i.folder) : 'لسه ما اتحددش'}</b>${i.needPerm ? ' — المتصفح محتاج إذنك تاني' : ''}</p>
@@ -1087,7 +1194,7 @@
       <label class="fld"><span>Google OAuth Client ID</span><input class="input" id="gdClientId" dir="ltr" value="${esc(i.driveClientId || '')}" placeholder="xxxx.apps.googleusercontent.com"></label>
       <p class="pane-hint">الحساب المتصل: <b>${i.driveEmail ? esc(i.driveEmail) : 'غير متصل'}</b><br>آخر رفع إلى Drive: <b>${when(i.driveLast)}</b><br>آخر رفع تلقائي: <b>${when(i.driveLastAuto)}</b></p>
       <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0"><input type="checkbox" id="gdAuto" ${i.driveAuto ? 'checked' : ''}> رفع نسخة تلقائية إلى Google Drive (أفضل مجهود عند توفر الاتصال/الجلسة)</label>
-      <div class="modal-actions" style="justify-content:flex-start;flex-wrap:wrap">
+      <div class="backup-actions">
         <button class="ghost-btn" id="gdSave">حفظ Client ID</button>
         <button class="ghost-btn" id="gdConnect">ربط Google Drive</button>
         <button class="pay-btn" id="gdUpload">رفع نسخة إلى Drive</button>
@@ -1116,6 +1223,26 @@
       if (!confirm('استيراد ملف JSON هيستبدل كل بيانات الجهاز ده ببيانات الملف. نكمل؟')) { e.target.value = ''; return; }
       const r = await window.webBackup.importJson(f);
       e.target.value = '';
+      if (!r.ok) { toast(r.error, true); return; }
+      toast(r.warning ? 'اتستوردت البيانات. ' + r.warning : 'اتستوردت البيانات.. هيعاد التشغيل');
+      setTimeout(() => location.reload(), r.warning ? 2500 : 900);
+    };
+    $('#bkExportEnc').onclick = async () => {
+      const pass = await askPassphrase('كلمة سر النسخة المشفرة', 'اختار كلمة سر للنسخة دي. هتحتاجها عشان تستوردها تاني، ومفيش طريقة لاسترجاعها لو ضاعت.', true);
+      if (!pass) return;
+      const btn = $('#bkExportEnc'); btn.disabled = true; btn.textContent = 'جاري التشفير…';
+      const r = await window.webBackup.exportEncrypted(pass);
+      btn.disabled = false; btn.textContent = 'تنزيل نسخة مشفرة';
+      if (!r.ok) { toast(r.error || 'مشكلة', true); return; }
+      toast('اتنزلت نسخة مشفرة (' + mb(r.bytes) + ' ميجا)');
+      renderBackupCard();
+    };
+    $('#bkImportEnc').onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      const pass = await askPassphrase('كلمة سر النسخة المشفرة', 'اكتب نفس الكلمة اللي عملت بيها النسخة دي.', false);
+      e.target.value = '';
+      if (!pass) return;
+      const r = await window.webBackup.importEncrypted(f, pass);
       if (!r.ok) { toast(r.error, true); return; }
       toast(r.warning ? 'اتستوردت البيانات. ' + r.warning : 'اتستوردت البيانات.. هيعاد التشغيل');
       setTimeout(() => location.reload(), r.warning ? 2500 : 900);
@@ -1178,6 +1305,7 @@
       stagnant_days: $('#sStagnant').value, allow_negative_stock: $('#sNeg').value,
       vat_enabled: $('#sVat').value, vat_percent: $('#sVatPct').value,
       store_name: $('#sName').value, store_phone: $('#sPhone').value, store_address: $('#sAddr').value,
+      idle_logout_minutes: String(Math.max(0, Math.round(Number($('#sIdle') && $('#sIdle').value || 0)))),
     };
     const r = await api('settings.update', { patch });
     if (r.ok) { state.settings = r.settings; toast('الإعدادات اتحفظت'); }
@@ -2069,6 +2197,7 @@
       if (state.cart.length && !confirm('فيه فاتورة مفتوحة، لو خرجت هتتفرغ. نخرج؟')) return;
       await api('auth.logout', { token: storedToken() });
       try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
+      stopIdleWatch();
       state.user = null; state.cart = []; state.discount = 0; state.view = 'cashier';
       renderCart();
       $('#railUser').textContent = 'دخول';
@@ -2080,6 +2209,8 @@
     $('#logoutBtn').addEventListener('click', doLogout);
     const lf = $('#loginForm');
     if (lf) lf.addEventListener('submit', (e) => { e.preventDefault(); doLogin($('#loginEmail').value.trim(), $('#loginPass').value); });
+    const sf = $('#setupForm');
+    if (sf) sf.addEventListener('submit', (e) => { e.preventDefault(); doSetup(); });
     const pt = $('#loginPassToggle');
     if (pt && $('#loginPass')) pt.addEventListener('click', () => {
       const p = $('#loginPass');
@@ -2502,7 +2633,12 @@
       $('#railUser').textContent = (me.user.name || '').split(' ')[0];
       $('#railUser').title = me.user.name + ' — ' + (ROLE_LABEL[me.user.role] || me.user.role);
       await boot();
-    } else { $('#loginScreen').hidden = false; await showLogin(); }
+      startIdleWatch();
+    } else {
+      const st = await api('auth.status');
+      if (st && st.ok && st.needsSetup) { showSetup(); return; }
+      $('#loginScreen').hidden = false; await showLogin();
+    }
   };
 
   init();

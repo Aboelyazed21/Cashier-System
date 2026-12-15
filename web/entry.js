@@ -4,6 +4,7 @@ window.process = window.process || { cwd: () => '/', env: {}, platform: 'browser
 const state = require('./state');
 const idb = require('./idb');
 const B = require('../src/backup-json');
+const BC = require('../src/backup-crypto');
 
 let ready = null;
 let dispatch = null;
@@ -107,6 +108,41 @@ window.api = {
 };
 
 /* ---------- backup / restore ---------- */
+/* One restore path for both the plain JSON file and the encrypted one: validate, keep the database
+   that is being replaced, write inside a single transaction, and refuse to commit if the rows do not
+   hold together. */
+async function restoreDocument(doc, v) {
+  const db = state.handle;
+  const live = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map((r) => r.name);
+  const cur = state.db.export(); state.db.exec('PRAGMA foreign_keys = ON');
+  await idb.put('sqlite_before_import', cur);
+  state.db.exec('PRAGMA foreign_keys = OFF');
+  let failure = null;
+  try {
+    db.transaction(() => {
+      for (const t of live) db.prepare('DELETE FROM "' + t + '"').run();
+      for (const t of live) {
+        const rows = doc.tables[t];
+        if (!Array.isArray(rows) || !rows.length) continue;
+        const cols = db.prepare('PRAGMA table_info("' + t + '")').all().map((c) => c.name);
+        for (const row of rows) {
+          const keys = Object.keys(row).filter((k) => cols.includes(k) && row[k] !== undefined);
+          if (!keys.length) continue;
+          db.prepare('INSERT INTO "' + t + '" (' + keys.map((k) => '"' + k + '"').join(',') + ') VALUES (' + keys.map(() => '?').join(',') + ')')
+            .run(...keys.map((k) => row[k]));
+        }
+      }
+      const bad = db.prepare('PRAGMA foreign_key_check').all();
+      if (bad && bad.length) throw new Error('الملف فيه صفوف مش مربوطة ببعضها (' + bad.length + ')');
+    })();
+  } catch (e) { failure = e; }
+  state.db.exec('PRAGMA foreign_keys = ON');
+  if (failure) return { ok: false, code: 'restore_failed', error: 'الاستيراد اتمنع: ' + (failure.message || String(failure)) };
+  state.dirty = true;
+  await persist();
+  return { ok: true, counts: v.counts, warning: v.warning };
+}
+
 /* file names carry the shop's own clock, not UTC: 08:56 in Cairo should not produce a 06:56 file */
 const stamp = () => { const d = new Date(); const p = (n) => String(n).padStart(2, '0');
   return '' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()); };
@@ -164,36 +200,39 @@ window.webBackup = {
     try { text = await file.text(); } catch (e) { return { ok: false, error: 'الملف مش مقروء' }; }
     const v = B.parseJsonText(text, { appVersion: B.appVersion() });
     if (!v.ok) return v;
-    const doc = JSON.parse(text);
-    const db = state.handle;
-    const live = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map((r) => r.name);
-    const cur = state.db.export(); state.db.exec('PRAGMA foreign_keys = ON');
-    await idb.put('sqlite_before_import', cur);
-    state.db.exec('PRAGMA foreign_keys = OFF');
-    let failure = null;
-    try {
-      db.transaction(() => {
-        for (const t of live) db.prepare('DELETE FROM "' + t + '"').run();
-        for (const t of live) {
-          const rows = doc.tables[t];
-          if (!Array.isArray(rows) || !rows.length) continue;
-          const cols = db.prepare('PRAGMA table_info("' + t + '")').all().map((c) => c.name);
-          for (const row of rows) {
-            const keys = Object.keys(row).filter((k) => cols.includes(k) && row[k] !== undefined);
-            if (!keys.length) continue;
-            db.prepare('INSERT INTO "' + t + '" (' + keys.map((k) => '"' + k + '"').join(',') + ') VALUES (' + keys.map(() => '?').join(',') + ')')
-              .run(...keys.map((k) => row[k]));
-          }
-        }
-        const bad = db.prepare('PRAGMA foreign_key_check').all();
-        if (bad && bad.length) throw new Error('الملف فيه صفوف مش مربوطة ببعضها (' + bad.length + ')');
-      })();
-    } catch (e) { failure = e; }
-    state.db.exec('PRAGMA foreign_keys = ON');
-    if (failure) return { ok: false, code: 'restore_failed', error: 'الاستيراد اتمنع: ' + (failure.message || String(failure)) };
-    state.dirty = true;
-    await persist();
-    return { ok: true, counts: v.counts, warning: v.warning };
+    return restoreDocument(JSON.parse(text), v);
+  },
+  /* ---------- the passphrase-protected copy: same document, encrypted with AES-GCM ---------- */
+  async exportEncrypted(passphrase) {
+    await ready;
+    const names = state.handle.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((r) => r.name);
+    const tables = {};
+    for (const n of names) tables[n] = state.handle.prepare('SELECT * FROM "' + n + '"').all();
+    const doc = B.buildDocument(tables, { appVersion: B.appVersion(), exportedAt: new Date().toISOString() });
+    const enc = await BC.encryptText(JSON.stringify(doc, null, 2), passphrase);
+    if (!enc.ok) return enc;
+    const text = JSON.stringify(enc.envelope, null, 2);
+    const name = 'minibra-backup-' + stamp() + '.enc';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' }));
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    localStorage.setItem('last_backup_at', new Date().toISOString());
+    return { ok: true, name, bytes: text.length, counts: doc.counts };
+  },
+  async importEncrypted(file, passphrase) {
+    await ready;
+    let text;
+    try { text = await file.text(); } catch (e) { return { ok: false, error: 'الملف مش مقروء' }; }
+    let envelope;
+    try { envelope = JSON.parse(text); } catch (e) { return { ok: false, code: 'bad_json', error: 'الملف مش ملف نسخة مشفرة' }; }
+    const dec = await BC.decryptText(envelope, passphrase);
+    if (!dec.ok) return dec;
+    const v = B.parseJsonText(dec.text, { appVersion: B.appVersion() });
+    if (!v.ok) return v;
+    let doc;
+    try { doc = JSON.parse(dec.text); } catch (e) { return { ok: false, error: 'الملف جوّاه مش نسخة صالحة' }; }
+    return restoreDocument(doc, v);
   },
 
   async listAuto() {

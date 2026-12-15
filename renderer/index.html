@@ -155,6 +155,24 @@
           <label class="login-remember"><input type="checkbox" id="loginRemember" checked><span>تذكرني على هذا الجهاز</span></label>
           <button class="pay-btn wide" id="loginBtn" type="submit">دخول</button>
         </form>
+
+        <form id="setupForm" autocomplete="on" novalidate hidden>
+          <p class="login-setup-note">أول تشغيل على الجهاز ده. اعمل حساب المدير، وهو اللي بيضيف الكاشير من شاشة المستخدمين بعد كده.</p>
+          <label class="fld login-fld"><span>اسم المدير</span>
+            <span class="login-input"><input id="setupName" type="text" autocomplete="name" placeholder="الاسم"></span>
+          </label>
+          <label class="fld login-fld"><span>البريد الإلكتروني</span>
+            <span class="login-input"><input id="setupEmail" type="email" dir="ltr" inputmode="email" autocomplete="username" placeholder="name@example.com"></span>
+          </label>
+          <label class="fld login-fld"><span>كلمة السر (٨ حروف على الأقل)</span>
+            <span class="login-input"><input id="setupPass" type="password" dir="ltr" autocomplete="new-password" placeholder="••••••••"></span>
+          </label>
+          <label class="fld login-fld"><span>تأكيد كلمة السر</span>
+            <span class="login-input"><input id="setupConfirm" type="password" dir="ltr" autocomplete="new-password" placeholder="••••••••"></span>
+          </label>
+          <div class="login-err" id="setupErr"></div>
+          <button class="pay-btn wide" id="setupBtn" type="submit">إنشاء حساب المدير</button>
+        </form>
         <div class="login-err" id="loginErr"></div>
       </div>
     </main>

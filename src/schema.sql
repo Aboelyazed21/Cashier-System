@@ -15,8 +15,9 @@ CREATE TABLE IF NOT EXISTS users (
   role          TEXT NOT NULL CHECK (role IN ('admin','cashier')),
   password_hash TEXT NOT NULL,
   is_active     INTEGER NOT NULL DEFAULT 1,
-  created_at    TEXT NOT NULL
-);
+  created_at    TEXT NOT NULL,
+  failed_logins INTEGER NOT NULL DEFAULT 0,
+  locked_until TEXT);
 
 CREATE TABLE IF NOT EXISTS warehouses (
   id        INTEGER PRIMARY KEY,

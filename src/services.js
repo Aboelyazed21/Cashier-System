@@ -499,11 +499,76 @@ function updateSettings(db, patch, user) {
   return { ok: true, settings: settingsAll(db) };
 }
 
+/* A shop counter is a shared machine, so a run of wrong passwords locks that account for a few
+   minutes instead of letting someone sit there guessing. The lock is per user row, survives a
+   restart, and the manager can clear it from the users screen. An email that does not exist gets the
+   same generic answer and no counter, so the screen never says which accounts exist. */
+const LOCK_AFTER = 5;
+const LOCK_MINUTES = 5;
+function lockMessage(until) {
+  const mins = Math.max(1, Math.ceil((Date.parse(until) - Date.now()) / 60000));
+  return 'الحساب مقفول مؤقتًا بعد ' + LOCK_AFTER + ' محاولات غلط. جرب بعد ' + mins + ' دقيقة، أو خلي مدير المحل يفتحه من شاشة المستخدمين.';
+}
 function login(db, { email, password }) {
   const u = db.prepare('SELECT * FROM users WHERE lower(email)=lower(?) AND is_active=1').get(String(email || '').trim());
-  if (!u || !checkPassword(password, u.password_hash)) return { ok: false, error: 'الإيميل أو كلمة السر غلط' };
-  const { password_hash, ...safe } = u;
+  if (!u) return { ok: false, error: 'الإيميل أو كلمة السر غلط' };
+  if (u.locked_until && String(u.locked_until) > now()) return { ok: false, code: 'locked', error: lockMessage(u.locked_until) };
+  if (!checkPassword(password, u.password_hash)) {
+    const fails = Number(u.failed_logins || 0) + 1;
+    if (fails >= LOCK_AFTER) {
+      const until = new Date(Date.now() + LOCK_MINUTES * 60000).toISOString();
+      db.prepare('UPDATE users SET failed_logins=0, locked_until=? WHERE id=?').run(until, u.id);
+      return { ok: false, code: 'locked', error: lockMessage(until) };
+    }
+    db.prepare('UPDATE users SET failed_logins=? WHERE id=?').run(fails, u.id);
+    return { ok: false, code: 'wrong', error: 'الإيميل أو كلمة السر غلط', attempts_left: LOCK_AFTER - fails };
+  }
+  if (u.failed_logins || u.locked_until) db.prepare('UPDATE users SET failed_logins=0, locked_until=NULL WHERE id=?').run(u.id);
+  const { password_hash, failed_logins, locked_until, ...safe } = u;
   return { ok: true, user: safe };
+}
+
+/* First run: a fresh install has no accounts, so the shop creates the manager account once. The
+   rule is the same as the shipped code always had — the first account is the manager — but the
+   password is chosen here and never comes from the repository. */
+function needsSetup(db) {
+  try { return getSetting(db, 'setup_needed', '0') === '1'; } catch (e) { return false; }
+}
+
+const EMAIL_RE_SETUP = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+function createFirstAdmin(db, p = {}) {
+  if (!needsSetup(db)) return { ok: false, code: 'already_setup', error: 'البرنامج متظبط خلاص، سجل دخول بحسابك' };
+  const name = String(p.name || '').trim();
+  const email = String(p.email || '').trim().toLowerCase();
+  const pw = String(p.password || '');
+  if (!name) return { ok: false, field: 'name', error: 'اسم المدير مطلوب' };
+  if (!EMAIL_RE_SETUP.test(email)) return { ok: false, field: 'email', error: 'الإيميل مش صحيح' };
+  if (pw.length < 8) return { ok: false, field: 'password', error: 'كلمة السر لازم ٨ حروف على الأقل' };
+  if (String(p.confirm == null ? pw : p.confirm) !== pw) return { ok: false, field: 'confirm', error: 'كلمة السر وتأكيدها مش زي بعض' };
+  const id = db.transaction(() => {
+    const first = db.prepare('SELECT id FROM users ORDER BY id LIMIT 1').get();
+    let userId;
+    if (first) {
+      db.prepare('UPDATE users SET name=?, email=?, role=?, password_hash=?, failed_logins=0, locked_until=NULL WHERE id=?')
+        .run(name, email, 'admin', hashPassword(pw), first.id);
+      userId = first.id;
+    } else {
+      userId = db.prepare('INSERT INTO users (name, email, role, password_hash, is_active, created_at) VALUES (?,?,?,?,1,?)')
+        .run(name, email, 'admin', hashPassword(pw), now()).lastInsertRowid;
+    }
+    db.prepare("INSERT INTO settings (key, value) VALUES ('setup_needed', '0') ON CONFLICT(key) DO UPDATE SET value='0'").run();
+    audit(db, { id: userId, name, role: 'admin' }, 'user.setup', 'user', userId, { email });
+    return userId;
+  })();
+  return { ok: true, user: { id, name, email, role: 'admin', is_active: 1 } };
+}
+
+function unlockUser(db, { id }, actor) {
+  const u = db.prepare('SELECT id, email, failed_logins, locked_until FROM users WHERE id=?').get(id);
+  if (!u) return { ok: false, error: 'الحساب مش موجود' };
+  db.prepare('UPDATE users SET failed_logins=0, locked_until=NULL WHERE id=?').run(id);
+  audit(db, actor, 'user.unlock', 'user', id, { email: u.email, failed_logins: u.failed_logins || 0, locked_until: u.locked_until || null });
+  return { ok: true };
 }
 
 /* Remember-me on one device: a random token stored in the browser, checked against this table.
@@ -557,7 +622,7 @@ module.exports = {
   settingsAll, getSetting, audit, listProducts, getProduct, saveProduct, setProductActive, productMovements, adjustStock,
   applyIncomingCost, listCategories, saveCategory, deleteCategory, listUnits, listCustomers, saveCustomer, listSuppliers,
   commitInvoice, getInvoice, listInvoices, cancelInvoice, listHeld, holdInvoice, dropHeld, dashboard, updateSettings,
-  login, verifyManager, createSession, resumeSession, dropSession, replaceSession, priceFor,
+  login, unlockUser, needsSetup, createFirstAdmin, verifyManager, createSession, resumeSession, dropSession, replaceSession, priceFor,
 };
 
 /* ================= phase 2 ================= */
@@ -1025,7 +1090,7 @@ function importProducts(db, { rows, mode, dry }, user) {
 Object.assign(module.exports, { commitExchange, importProducts, IMPORT_COLUMNS });
 
 /* ---------------- users (manager only) ---------------- */
-const listUsers = (db) => db.prepare('SELECT id, name, email, role, is_active, created_at FROM users ORDER BY id').all();
+const listUsers = (db) => db.prepare('SELECT id, name, email, role, is_active, created_at, failed_logins, locked_until FROM users ORDER BY id').all();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function saveUser(db, p, actor) {
   const name = String(p.name || '').trim();
