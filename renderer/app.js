@@ -900,7 +900,7 @@
           <span class="n">${esc(p.sku)}</span><span>${esc(p.unit_name)}</span>
           <span class="n">${money(p.purchase_price_cents)}</span><span class="n">${money(p.retail_price_cents)}</span>
           <span class="n${p.stock_milli <= 0 ? ' is-bad' : p.stock_milli <= p.min_stock_milli ? ' is-warn' : ''}">${qty(p.stock_milli)}</span>
-          <span>${state.user && state.user.role === 'admin' ? `<button class="mini-btn" data-edit="${p.id}">تعديل</button> <button class="mini-btn" data-moves="${p.id}">الحركة</button>` : '—'}</span>
+          <span>${state.user && state.user.role === 'admin' ? `<button class="mini-btn" data-edit="${p.id}">تعديل</button> <button class="mini-btn" data-stockadj="${p.id}">تعديل مخزون</button> <button class="mini-btn" data-moves="${p.id}">الحركة</button>` : '—'}</span>
         </div>`).join('') || '<div class="empty-note">مفيش منتجات مطابقة</div>'}
       </div>`;
   };
@@ -987,12 +987,45 @@
     toast('المنتج اتحفظ');
   };
 
+  const MOVEMENT_KIND = { purchase: 'شراء', sale: 'بيع', adjustment: 'تعديل مخزون', return: 'مرتجع', opening: 'رصيد افتتاحي', stocktake: 'جرد', exchange: 'استبدال', purchase_return: 'مرتجع مشتريات' };
   const showMovements = async (id) => {
     const rows = await api('products.movements', { id });
     openModal(`<div class="modal-head"><div><h3>حركة المخزون</h3><p>آخر ١٠٠ حركة</p></div><button class="icon-btn" data-close>×</button></div>
       <div class="rtable-head" style="grid-template-columns:1fr 1fr 1fr 1.6fr"><span>التاريخ</span><span>النوع</span><span>الكمية</span><span>ملاحظة</span></div>
-      ${rows.map((m) => `<div class="rtable-row" style="grid-template-columns:1fr 1fr 1fr 1.6fr"><span class="n">${dtime(m.created_at)}</span><span>${esc(m.kind)}</span>
+      ${rows.map((m) => `<div class="rtable-row" style="grid-template-columns:1fr 1fr 1fr 1.6fr"><span class="n">${dtime(m.created_at)}</span><span>${esc(MOVEMENT_KIND[m.kind] || m.kind)}</span>
         <span class="n${m.qty_milli < 0 ? ' is-bad' : ''}">${m.qty_milli > 0 ? '+' : ''}${qty(m.qty_milli)}</span><span style="color:var(--muted)">${esc(m.note || '')}</span></div>`).join('') || '<div class="empty-note">مفيش حركات</div>'}`, 'modal-wide');
+  };
+
+  /* Correcting a count: the shelf is what it is, so the form asks for the quantity that is really
+     there, the reason, and the manager's password. It never pretends to be a purchase. */
+  const stockAdjustForm = async (id) => {
+    const p = state.products.find((x) => x.id === Number(id));
+    if (!p) return;
+    const current = Number(p.stock_milli != null ? p.stock_milli : p.qty_milli) || 0;
+    openModal(`<div class="modal-head"><div><h3>تعديل مخزون</h3><p>${esc(p.name)} — ${esc(p.sku)}</p></div><button class="icon-btn" data-close>×</button></div>
+      <div class="sum-row"><span>الكمية المسجلة دلوقتي</span><b>${qty(current)}</b></div>
+      <label class="fld"><span>الكمية الفعلية اللي عدّيتها *</span><input class="input" id="saQty" inputmode="decimal" dir="ltr" placeholder="0"></label>
+      <label class="fld"><span>سبب التعديل *</span><input class="input" id="saReason" placeholder="مثال: جرد لقيت ٣ زيادة"></label>
+      <label class="fld"><span>كلمة سر مدير المحل *</span><input class="input" id="saPin" type="password" dir="ltr" autocomplete="off"></label>
+      <p class="pane-hint">الفرق بيتسجل حركة اسمها "تعديل مخزون" في الحركة والتقارير، ومعاه في سجل التدقيق الكمية القديمة والجديدة والسبب ومين عمل التعديل. مش بيطلع فاتورة شراء ولا بيع.</p>
+      <div class="pay-err" id="saErr"></div>
+      <div class="modal-actions"><button class="ghost-btn" data-close>إلغاء</button><button class="pay-btn" id="saSave">حفظ التعديل</button></div>`);
+    $('#saSave').onclick = async () => {
+      const raw = ($('#saQty').value || '').trim();
+      const reason = ($('#saReason').value || '').trim();
+      const err = $('#saErr');
+      if (raw === '') { err.textContent = 'اكتب الكمية الفعلية'; return; }
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < 0) { err.textContent = 'الكمية مش صح — لازم تكون صفر أو أكتر'; return; }
+      if (!reason) { err.textContent = 'اكتب سبب التعديل'; return; }
+      if (!($('#saPin').value || '').trim()) { err.textContent = 'كلمة سر مدير المحل مطلوبة'; return; }
+      const btn = $('#saSave'); btn.disabled = true; btn.textContent = 'جاري الحفظ…';
+      const r = await api('products.setStock', { product_id: Number(id), counted_milli: Math.round(n * 1000), reason, approver_password: $('#saPin').value });
+      if (!r.ok) { err.textContent = r.error || 'مشكلة'; btn.disabled = false; btn.textContent = 'حفظ التعديل'; return; }
+      closeModal();
+      await reloadData(); renderProducts();
+      toast('المخزون اتظبط: ' + qty(r.from_milli) + ' ← ' + qty(r.to_milli));
+    };
   };
 
   /* ---------- categories ---------- */
@@ -2332,6 +2365,8 @@
       if (t.id === 'newCat' && t.tagName === 'BUTTON') { catPrompt('تصنيف رئيسي جديد', '', (name) => api('categories.save', { category: { name } })); return; }
       const edit = t.closest('[data-edit]');
       if (edit) { const p = state.products.find((x) => x.id === Number(edit.dataset.edit)); productForm(p); return; }
+      const stockAdj = t.closest('[data-stockadj]');
+      if (stockAdj) { stockAdjustForm(Number(stockAdj.dataset.stockadj)); return; }
       const mv = t.closest('[data-moves]');
       if (mv) { showMovements(Number(mv.dataset.moves)); return; }
       if (t.id === 'saveProduct') { saveProduct(); return; }
@@ -2612,6 +2647,8 @@
       if (go && !t.closest('#modalLayer')) { setView(go.dataset.goto); return; }
       const edit2 = t.closest('[data-edit]');
       if (edit2) { const p = state.products.find((x) => x.id === Number(edit2.dataset.edit)); productForm(p); return; }
+      const stockAdj2 = t.closest('[data-stockadj]');
+      if (stockAdj2) { stockAdjustForm(Number(stockAdj2.dataset.stockadj)); return; }
       const mv2 = t.closest('[data-moves]');
       if (mv2) { showMovements(Number(mv2.dataset.moves)); return; }
       const pr2 = t.closest('[data-print]');

@@ -146,6 +146,35 @@ function adjustStock(db, { product_id, qty_milli, kind, note }, user) {
   return { ok: true };
 }
 
+/* Correcting a count is not a purchase and not a sale: the manager states the quantity that is really
+   on the shelf, with a reason and his own password, and the difference is written as its own kind of
+   movement so the الحركة list and the reports can tell it apart from a real sale or purchase. */
+function setStockCount(db, { product_id, counted_milli, reason, approver_password }, user) {
+  if (!user || user.role !== 'admin') return { ok: false, error: 'تعديل المخزون محتاج مدير المحل' };
+  const why = String(reason || '').trim();
+  if (!why) return { ok: false, error: 'اكتب سبب التعديل' };
+  const counted = Number(counted_milli);
+  if (!Number.isFinite(counted)) return { ok: false, error: 'الكمية مش صح' };
+  if (counted < 0) return { ok: false, error: 'الكمية مينفعش تكون بالسالب' };
+  const approver = verifyApprover(db, approver_password);
+  if (!approver) return { ok: false, error: 'تعديل المخزون محتاج كلمة سر مدير المحل' };
+  const p = getProduct(db, product_id);
+  if (!p) return { ok: false, error: 'المنتج غير موجود' };
+  const from = Number(db.prepare('SELECT COALESCE(qty_milli,0) q FROM stock WHERE product_id=? AND warehouse_id=1').get(product_id)?.q || 0);
+  const to = Math.round(counted);
+  const delta = to - from;
+  const ts = now();
+  const tx = db.transaction(() => {
+    db.prepare(`INSERT INTO stock (product_id, warehouse_id, qty_milli) VALUES (?,1,?)
+      ON CONFLICT(product_id, warehouse_id) DO UPDATE SET qty_milli = excluded.qty_milli`).run(product_id, to);
+    db.prepare(`INSERT INTO stock_movements (product_id, warehouse_id, kind, qty_milli, unit_cost_cents, ref_type, note, user_id, created_at)
+      VALUES (?,1,'adjustment',?,?, 'adjust', ?, ?, ?)`).run(product_id, delta, p.cost_cents, why, user.id, ts);
+    audit(db, user, 'stock.adjust', 'product', product_id, { from_milli: from, to_milli: to, delta_milli: delta, reason: why, approved_by: approver.name });
+  });
+  tx();
+  return { ok: true, from_milli: from, to_milli: to, delta_milli: delta };
+}
+
 /* moving weighted average cost — used by purchases (phase 2) and opening stock */
 function applyIncomingCost(db, product_id, in_qty_milli, in_unit_cost_cents) {
   const p = db.prepare('SELECT cost_cents, COALESCE((SELECT qty_milli FROM stock WHERE product_id=? AND warehouse_id=1),0) q FROM products WHERE id=?').get(product_id, product_id);
@@ -630,7 +659,7 @@ function verifyManager(db, password) {
 
 module.exports = {
   settingsAll, getSetting, audit, listProducts, getProduct, saveProduct, setProductActive, productMovements, adjustStock,
-  applyIncomingCost, listCategories, saveCategory, deleteCategory, listUnits, listCustomers, saveCustomer, listSuppliers,
+  applyIncomingCost, setStockCount, listCategories, saveCategory, deleteCategory, listUnits, listCustomers, saveCustomer, listSuppliers,
   commitInvoice, getInvoice, listInvoices, cancelInvoice, listHeld, holdInvoice, dropHeld, dashboard, updateSettings,
   login, unlockUser, needsSetup, createFirstAdmin, verifyManager, createSession, resumeSession, dropSession, replaceSession, priceFor,
 };

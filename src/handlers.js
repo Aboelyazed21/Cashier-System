@@ -20,7 +20,7 @@ function build(db, opts = {}) {
 
   const ADMIN_ONLY = new Set([
     'settings.update', 'dashboard.get',
-    'products.save', 'products.setActive', 'products.adjustStock', 'products.movements',
+    'products.save', 'products.setActive', 'products.adjustStock', 'products.setStock', 'products.movements',
     'categories.save', 'categories.delete', 'customers.save',
     'suppliers.save', 'suppliers.pay', 'suppliers.list', 'suppliers.delete',
     'purchases.list', 'purchases.get', 'purchases.create', 'purchases.return', 'purchases.returns',
@@ -81,6 +81,7 @@ function build(db, opts = {}) {
     'products.setActive': (p) => S.setProductActive(db, p.id, !!p.active, need()),
     'products.movements': (p) => S.productMovements(db, p.id),
     'products.adjustStock': (p) => S.adjustStock(db, p, need()),
+    'products.setStock': (p) => S.setStockCount(db, p, need()),
 
     'categories.list': () => S.listCategories(db),
     'categories.save': (p) => S.saveCategory(db, p.category || {}, need()),
