@@ -1109,12 +1109,16 @@ input[inputmode="decimal"],input[inputmode="numeric"],input[type="number"]{direc
 .ex-add{display:grid;grid-template-columns:1fr 100px auto;gap:8px}
 .ex-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
 
+/* one calm line under the receipt's print button: where the paper comes from, and what a missing
+   printer looks like, so a machine-side failure is not silent */
+.rc-hint{max-width:72mm;margin:6px auto 0;font-size:11px;line-height:1.6;color:#8B92A0;text-align:center}
+
 /* ===== print ===== */
 @media print{
   @page{ margin: 6mm; }
   html,body{height:auto!important;overflow:visible!important;background:#fff!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .app{display:block!important;height:auto!important;overflow:visible!important;background:#fff!important}
-  .rail,.topbar,.ticket,.rc-tools,.toast-layer,#modalLayer,.modal-layer,.install-bar,.backup-banner,.toast,.logout-btn{display:none!important}
+  .rail,.topbar,.ticket,.rc-tools,.rc-hint,.toast-layer,#modalLayer,.modal-layer,.install-bar,.backup-banner,.toast,.logout-btn{display:none!important}
   .main,.views{display:block!important;height:auto!important;overflow:visible!important}
   .views .view{display:none!important}
   .views .view.is-active{display:block!important;height:auto!important;overflow:visible!important;position:static!important}
@@ -1339,24 +1343,24 @@ body:has(.modal-layer:not([hidden])) .view-pad{overflow:hidden}
    the app is hidden, the dialog becomes the page, its header and buttons do not print. */
 @media print{
   /* the dialog lives inside .main, so hide the shell around it instead of the whole app */
-  body:has(.modal-layer:not([hidden])) .app,
-  body:has(.modal-layer:not([hidden])) .main{display:block!important;height:auto!important;overflow:visible!important;background:#fff!important}
-  body:has(.modal-layer:not([hidden])) .rail,
-  body:has(.modal-layer:not([hidden])) .topbar,
-  body:has(.modal-layer:not([hidden])) .pos-row,
-  body:has(.modal-layer:not([hidden])) .view{display:none!important}
+  body:has(.modal-layer:not([hidden])):not(.print-raster) .app,
+  body:has(.modal-layer:not([hidden])):not(.print-raster) .main{display:block!important;height:auto!important;overflow:visible!important;background:#fff!important}
+  body:has(.modal-layer:not([hidden])):not(.print-raster) .rail,
+  body:has(.modal-layer:not([hidden])):not(.print-raster) .topbar,
+  body:has(.modal-layer:not([hidden])):not(.print-raster) .pos-row,
+  body:has(.modal-layer:not([hidden])):not(.print-raster) .view{display:none!important}
   /* the 80mm receipt block above hides #modalLayer; a printed document has to win that back */
-  body:has(.modal-layer:not([hidden])) #modalLayer{display:block!important;position:static!important;inset:auto!important;
+  body:has(.modal-layer:not([hidden])):not(.print-raster) #modalLayer{display:block!important;position:static!important;inset:auto!important;
     padding:0!important;background:none!important;backdrop-filter:none!important}
-  body:has(.modal-layer:not([hidden])) .modal-layer{position:static!important;inset:auto!important;display:block!important;
+  body:has(.modal-layer:not([hidden])):not(.print-raster) .modal-layer{position:static!important;inset:auto!important;display:block!important;
     padding:0!important;background:none!important;backdrop-filter:none!important;animation:none!important}
-  body:has(.modal-layer:not([hidden])) .modal{display:block!important;width:80mm!important;max-width:80mm!important;
+  body:has(.modal-layer:not([hidden])):not(.print-raster) .modal{display:block!important;width:80mm!important;max-width:80mm!important;
     max-height:none!important;margin:0 auto!important;padding:0!important;border:0!important;border-radius:0!important;
     box-shadow:none!important;overflow:visible!important;background:#fff!important}
-  body:has(.modal-layer:not([hidden])) .modal-head{display:none!important}
-  body:has(.modal-layer:not([hidden])) .modal-body{overflow:visible!important;max-height:none!important;padding:0!important;margin:0!important}
-  body:has(.modal-layer:not([hidden])) .modal-actions,
-  body:has(.modal-layer:not([hidden])) .pay-err{display:none!important}
+  body:has(.modal-layer:not([hidden])):not(.print-raster) .modal-head{display:none!important}
+  body:has(.modal-layer:not([hidden])):not(.print-raster) .modal-body{overflow:visible!important;max-height:none!important;padding:0!important;margin:0!important}
+  body:has(.modal-layer:not([hidden])):not(.print-raster) .modal-actions,
+  body:has(.modal-layer:not([hidden])):not(.print-raster) .pay-err{display:none!important}
   .receipt-lite.print-doc{border:0!important;background:#fff!important;padding:0!important}
   .receipt-lite.print-doc .rc-shop h4{font-size:12.5pt}
   .receipt-lite.print-doc .rc-shop p{font-size:8.5pt;color:#333}
