@@ -24,7 +24,8 @@ const PRINT_PATHS = [
   { where: 'if (!RI) { window.print(); return; }', document: 'receipts: last resort when the bitmap module is missing', brand: true },
   { where: 'const printReceiptRaster = (inv) => {', document: 'sales receipt (fallback when the bitmap module is missing)', brand: true },
   { where: 'const printCollectRaster = (payment, balanceCents) => {', document: 'collection receipt (fallback when the bitmap module is missing)', brand: true },
-  { where: 'setTimeout(() => { window.print(); setTimeout(done, 1200); }, 60);', document: 'both receipts print as a bitmap', brand: true },
+  { where: "try { window.print(); } catch (e) { toast(", document: 'both receipts print as a bitmap, once it has decoded', brand: true },
+  { where: "if (!shot) { window.print(); return { ok: false, error: window.__printError }; }", document: 'receipt bitmap could not be drawn at all: print the page itself', brand: true },
   { where: "if (t.id === 'printBtn') { if (state.lastReceipt) printReceiptRaster(state.lastReceipt); else window.print(); return; }", document: 'sales receipt screen button', brand: true },
   /* the shift report and the reports centre follow their filters, so they are drawn to a canvas in
      the renderer from their own markup and printed as that one bitmap: no text reaches the printer,
@@ -68,9 +69,9 @@ test('every print call site is on the reviewed list', () => {
 });
 
 test('a printed dialog is printed as the document, not as the page behind it', () => {
-  assert.match(CSS, /body:has\(\.modal-layer:not\(\[hidden\]\)\) #modalLayer\{display:block!important/,
+  assert.match(CSS, /body:has\(\.modal-layer:not\(\[hidden\]\)\):not\(\.print-raster\) #modalLayer\{display:block!important/,
     'the 80mm block hides the dialog layer; the document print has to win it back');
-  assert.match(CSS, /body:has\(\.modal-layer:not\(\[hidden\]\)\) \.modal-actions,\s*\n\s*body:has\(\.modal-layer:not\(\[hidden\]\)\) \.pay-err\{display:none!important\}/,
+  assert.match(CSS, /body:has\(\.modal-layer:not\(\[hidden\]\)\):not\(\.print-raster\) \.modal-actions,\s*\n\s*body:has\(\.modal-layer:not\(\[hidden\]\)\):not\(\.print-raster\) \.pay-err\{display:none!important\}/,
     'buttons and error lines never print');
   assert.match(CSS, /\.rc-brand\{[^}]*break-inside:avoid/, 'the footer never splits across paper');
 });
