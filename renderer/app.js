@@ -619,6 +619,7 @@
     const shop = state.settings;
     $('#receiptPad').innerHTML = `
       <div class="rc-tools"><button class="ghost-btn" id="printBtn">طباعة</button><button class="ghost-btn" id="backBtn">رجوع للكاشير</button></div>
+      <div class="rc-hint">الطباعة بتفتح نافذة الطباعة بتاعة المتصفح: اختار الطابعة الحرارية من القايمة، وخلي المقاس 80mm والمقاس (Scale) على 100%. لو مفيش طابعة ظاهرة في القايمة، يبقى الطابعة محتاجة تثبيت في ويندوز الأول.</div>
       <div class="receipt-paper" id="receiptPaper">
         <div class="rc-shop"><h4>${esc(shop.store_name || '')}</h4><p>${esc(shop.store_address || '')}<br>ت: ${esc(shop.store_phone || '')}</p></div>
         <div class="rc-meta">
@@ -641,23 +642,55 @@
   /* A thermal printer in text mode substitutes "?" for every Arabic character, because its code page
      has no Arabic glyphs. So the receipt is printed as a bitmap at the printer's own dot width: the
      printer then receives pixels and cannot mangle the script. */
+  /* The paper the bitmap lands on comes from the bitmap itself: see printPageCss in
+     receipt-image.js. Two things used to go wrong here. The page was asked for as "80mm auto", which
+     a browser drops as invalid, so the receipt fell back to whatever the printer offered (a full
+     A4-height sheet for the sale receipt, a Letter sheet for the collection receipt, with the bitmap
+     stretched across 216mm of paper). And the receipt screen's own @page rule outranked this one, so
+     even a valid size would have lost. Both are handled: an explicit width and height in millimetres,
+     and the screen's rule steps aside while this one prints. */
+  const rasterPageCss = (dots, imgW, imgH) => {
+    const RI = window.ReceiptImage;
+    if (RI && RI.printPageCss) return RI.printPageCss(dots, imgW, imgH);
+    return '@page{size:' + (dots > 480 ? '72mm' : '48mm') + ';margin:0}';
+  };
+
   const printImageRaster = (dataUrl, dots, imgW, imgH) => {
     /* the exact image the printer is handed, kept so a check can read it back after the print */
     window.__lastPrintRaster = dataUrl;
     let host = document.getElementById('printRaster');
     if (!host) { host = document.createElement('div'); host.id = 'printRaster'; document.body.appendChild(host); }
     host.innerHTML = '<img alt=""' + (imgW ? ' width="' + imgW + '" height="' + imgH + '"' : '') + ' src="' + dataUrl + '">';
+    const screenPage = document.getElementById('rcPage');
+    const screenPageCss = screenPage ? screenPage.textContent : '';
+    if (screenPage) screenPage.textContent = '';
     let page = document.getElementById('rcRasterPage');
     if (!page) { page = document.createElement('style'); page.id = 'rcRasterPage'; document.head.appendChild(page); }
-    page.textContent = '@page{size:' + (dots > 480 ? '80mm' : '58mm') + ' auto;margin:0}';
+    page.textContent = rasterPageCss(dots, imgW, imgH);
     document.body.classList.add('print-raster');
+    let cleaned = false;
     const done = () => {
+      if (cleaned) return;
+      cleaned = true;
       document.body.classList.remove('print-raster');
+      if (screenPage && screenPageCss) screenPage.textContent = screenPageCss;
       window.removeEventListener('afterprint', done);
-      setTimeout(() => { if (host) host.innerHTML = ''; }, 500);
     };
     window.addEventListener('afterprint', done);
-    setTimeout(() => { window.print(); setTimeout(done, 1200); }, 60);
+    /* afterprint is what ends a print in a browser, including a cancelled one. The timer is only a
+       safety net for a shell that never fires it; it must never be short enough to take the bitmap
+       away while the print dialog is still open, because a paper-size change re-renders from the live
+       page and would then print a blank sheet. */
+    setTimeout(done, 5 * 60 * 1000);
+    /* A blank sheet is what a receipt looks like when the bitmap has not finished decoding yet, so the
+       print waits for the image itself rather than for a fixed delay: on a slow machine a 60ms timer
+       fired before the picture was ready and the printer got an empty page. */
+    const img = host.querySelector('img');
+    const fire = () => {
+      try { window.print(); } catch (e) { toast('المتصفح رفض يفتح نافذة الطباعة، جرّب من قائمة المتصفح', true); }
+    };
+    const ready = img && img.decode ? img.decode().catch(() => {}) : Promise.resolve();
+    ready.then(() => setTimeout(fire, 40));
   };
 
   /* The shift report and the reports centre follow their filters, so what must come out is exactly
@@ -725,7 +758,7 @@
       const { canvas, width, height } = await rasterizeNode(target);
       const dataUrl = canvas.toDataURL('image/png');
       window.__lastPrintRaster = dataUrl;
-      printImageRaster(dataUrl, dots);
+      printImageRaster(dataUrl, dots, canvas.width, canvas.height);
       return { ok: true, width: canvas.width, height: canvas.height, cssWidth: width, cssHeight: height, dataUrl };
     } catch (e) {
       /* never leave him with no print at all: the browser's own print of the page is the last resort */
@@ -741,9 +774,24 @@
     const RI = window.ReceiptImage;
     if (!RI) { window.print(); return; }
     const dots = Number(state.settings.receipt_width_dots || 0) || RI.WIDTHS[80];
-    const { canvas, width, height } = RI.renderReceipt(model, { width: dots });
-    printImageRaster(canvas.toDataURL('image/png'), width, width, height);
-    return { width, height };
+    let shot = null;
+    try {
+      shot = RI.renderReceipt(model, { width: dots });
+    } catch (e) {
+      /* Code 128B holds Latin characters and digits only, so a document number written in Arabic (a
+         shop that sets the invoice prefix to "ف-") makes the barcode refuse the value. The receipt is
+         worth more than the barcode: it prints without one, and he is told why. */
+      window.__printError = e && e.message ? e.message : String(e);
+      if (model && model.barcode) {
+        try {
+          shot = RI.renderReceipt({ ...model, barcode: null }, { width: dots });
+          toast('الإيصال اتطبع من غير باركود: رقم المستند فيه حروف مش مدعومة في الباركود', true);
+        } catch (e2) { shot = null; window.__printError += ' / ' + (e2 && e2.message ? e2.message : String(e2)); }
+      }
+    }
+    if (!shot) { window.print(); return { ok: false, error: window.__printError }; }
+    printImageRaster(shot.canvas.toDataURL('image/png'), shot.width, shot.width, shot.height);
+    return { ok: true, width: shot.width, height: shot.height };
   };
   const printReceiptRaster = (inv) => {
     const RI = window.ReceiptImage;
