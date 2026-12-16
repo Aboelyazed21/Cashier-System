@@ -152,7 +152,10 @@
     /* measure pass: the height depends on how the Arabic names wrap */
     const plan = [];
     const push = (draw) => plan.push(draw);
-    let y = pad;
+    /* Text is drawn on an alphabetic baseline, so a first line based at `pad` put its ascenders
+       above the top of the paper: the shop's own name came out with its top sliced off on every
+       receipt. The first baseline starts one line below the padding instead. */
+    let y = pad + Math.round(20 * k);
 
     const center = (text, px, weight, gapAfter) => push((c) => {
       c.font = font(px, weight);
@@ -255,7 +258,7 @@
     });
     /* the plan advances `y` as it draws, so the height is only known after a dry run: draw once on a
        scratch surface to measure, then size the real canvas and draw again */
-    const run = (c) => { y = pad; for (const draw of plan) draw(c); return y; };
+    const run = (c) => { y = pad + Math.round(20 * k); for (const draw of plan) draw(c); return y; };
     const scratch = typeof document !== 'undefined' ? document.createElement('canvas') : canvas;
     scratch.width = W;
     scratch.height = 4000;
@@ -274,7 +277,21 @@
     return { canvas, width: W, height };
   }
 
-  const api = { buildReceiptModel, buildCollectModel, renderReceipt, code128b, C128, WIDTHS, money, stamp };
+  /* The sheet of paper a receipt bitmap is printed on. A 203dpi thermal head puts 8 dots in a
+     millimetre, so a 576-dot bitmap is 72mm of paper and a 384-dot one is 48mm. The page is cut to
+     that printable width, never to the 80mm outer width, so the driver has no reason to crop the
+     right edge (which is where the amounts sit on an Arabic receipt). The page is exactly as tall as
+     the bitmap, so one receipt is one page and the printer stops feeding at the end of it instead of
+     pulling a full sheet through. */
+  function printPageCss(dots, imgW, imgH) {
+    const d = Math.max(200, Math.round(Number(dots) || WIDTHS[80]));
+    const widthMM = Math.round((d / 8) * 10) / 10;
+    const asWide = Number(imgW) === d && Number(imgH) > 0;
+    const heightMM = asWide ? Math.round((Number(imgH) / 8 + 0.3) * 10) / 10 : 0;
+    return '@page{size:' + widthMM + 'mm' + (heightMM ? ' ' + heightMM + 'mm' : '') + ';margin:0}';
+  }
+
+  const api = { buildReceiptModel, buildCollectModel, renderReceipt, code128b, C128, WIDTHS, money, stamp, printPageCss };
   root.ReceiptImage = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
